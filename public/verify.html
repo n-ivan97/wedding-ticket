@@ -16,7 +16,9 @@
 
     <section class="card" id="loginCard" style="display:none">
       <div class="msg info">Connexion organisateur requise pour valider un billet.</div>
-      <label for="pw">Mot de passe organisateur</label>
+      <label for="user">Identifiant</label>
+      <input id="user" type="text" autocapitalize="none" spellcheck="false" placeholder="Votre identifiant" />
+      <label for="pw" style="margin-top:12px">Mot de passe</label>
       <input id="pw" type="password" />
       <div id="loginMsg"></div>
       <div class="row" style="margin-top:14px">
@@ -91,11 +93,15 @@
       const r = await fetch('/api/admin/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: $('pw').value }),
+        body: JSON.stringify({ username: $('user').value.trim(), password: $('pw').value }),
       });
       if (r.ok) load();
-      else $('loginMsg').innerHTML = '<div class="msg err">Mot de passe incorrect.</div>';
+      else {
+        const d = await r.json().catch(() => ({}));
+        $('loginMsg').innerHTML = `<div class="msg err">${esc(d.error || 'Identifiant ou mot de passe incorrect.')}</div>`;
+      }
     });
+    $('user').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('pw').focus(); });
     $('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('loginBtn').click(); });
 
     function esc(s) {

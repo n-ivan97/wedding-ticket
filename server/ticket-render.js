@@ -97,7 +97,12 @@ async function streamTicketPdf(res, { ticket, code, qrText, settings }) {
   if (eventDate) doc.text(eventDate, 24, 150);
   doc.text(`Billet n° ${ticket.seq}`, 24, 168);
   doc.text(`Réf. ${ticket.token.slice(0, 8).toUpperCase()}`, 24, 186);
-  if (code && code.label) doc.text(`Groupe : ${code.label}`, 24, 204);
+  let ty = 204;
+  if (code && code.label) { doc.text(`Groupe : ${code.label}`, 24, ty); ty += 18; }
+  if (code && code.tableName) {
+    doc.font('Helvetica-Bold').fontSize(11).fillColor(primary)
+      .text(`Table : ${code.tableName}`, 24, ty);
+  }
 
   // QR
   const qr = await qrPngBuffer(qrText);

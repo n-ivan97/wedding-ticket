@@ -32,13 +32,35 @@ function createPgPool() {
 // le mode "dossier vivant" de PGlite, peu fiable sur certaines versions de Node.
 async function createPgliteAdapter() {
   const fs = require('fs');
+  const os = require('os');
   const { PGlite } = await import('@electric-sql/pglite');
+
+  // Instantané stocké DANS le dossier projet (le dossier n'est plus synchronisé
+  // par OneDrive, donc plus de verrou/EPERM). On garde une sauvegarde résiliente
+  // au cas où (voir persistNow).
   const snapPath = path.join(__dirname, '..', '.localdb.tar.gz');
 
+  // Migration : on charge l'instantané le plus récent parmi les emplacements
+  // connus (dossier projet + ancien emplacement %LOCALAPPDATA%), puis on
+  // repart toujours du dossier projet.
+  const altBase =
+    process.env.BILLET_DATA_DIR ||
+    process.env.LOCALAPPDATA ||
+    process.env.XDG_STATE_HOME ||
+    os.tmpdir();
+  const altPath = path.join(altBase, 'billet-wedding', 'localdb.tar.gz');
+
+  let source = null;
+  for (const p of [snapPath, altPath]) {
+    if (fs.existsSync(p) && (!source || fs.statSync(p).mtimeMs > fs.statSync(source).mtimeMs)) {
+      source = p;
+    }
+  }
+
   const opts = {};
-  const loaded = fs.existsSync(snapPath);
-  if (loaded) {
-    opts.loadDataDir = new Blob([fs.readFileSync(snapPath)]);
+  const loaded = !!source;
+  if (source) {
+    opts.loadDataDir = new Blob([fs.readFileSync(source)]);
   }
   const db = new PGlite(opts);
   await db.waitReady;
@@ -62,7 +84,13 @@ async function createPgliteAdapter() {
     const buf = Buffer.from(await blob.arrayBuffer());
     const tmp = snapPath + '.tmp';
     fs.writeFileSync(tmp, buf);
-    fs.renameSync(tmp, snapPath); // remplacement atomique
+    try {
+      fs.renameSync(tmp, snapPath); // remplacement atomique
+    } catch (_e) {
+      // Si le remplacement est verrouillé (sync cloud), écriture directe.
+      fs.writeFileSync(snapPath, buf);
+      try { fs.unlinkSync(tmp); } catch (_e2) {}
+    }
   }
   function schedulePersist() {
     dirty = true;
@@ -152,6 +180,29 @@ async function initSchema() {
     `CREATE INDEX IF NOT EXISTS idx_tickets_code_id ON tickets(code_id);`
   );
 
+  // Tables (plan de salle) : nom + nombre de places.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tables (
+      id         BIGSERIAL PRIMARY KEY,
+      name       TEXT NOT NULL,
+      seats      INTEGER NOT NULL CHECK (seats > 0),
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  // Un code peut être rattaché à une table (mode groupe : réserve max_tickets).
+  await pool.query(
+    `ALTER TABLE codes ADD COLUMN IF NOT EXISTS table_id BIGINT
+       REFERENCES tables(id) ON DELETE SET NULL;`
+  );
+
+  // Variante : un billet peut avoir sa propre table (réserve 1 place),
+  // uniquement si son code n'est pas déjà rattaché à une table (mode groupe).
+  await pool.query(
+    `ALTER TABLE tickets ADD COLUMN IF NOT EXISTS table_id BIGINT
+       REFERENCES tables(id) ON DELETE SET NULL;`
+  );
+
   // Réglages de l'événement (modifiables depuis l'espace organisateur).
   await pool.query(`
     CREATE TABLE IF NOT EXISTS settings (
@@ -167,8 +218,8 @@ async function initSchema() {
     color_primary: '#e07a2d',
     color_secondary: '#b58f4f',
     watermark_url: wmEnv ? '/' + wmEnv.replace(/^\/+/, '') : '',
-    wishlist_groom_msg: 'Ceci est la wishlist du marié',
-    wishlist_bride_msg: 'Ceci est la wishlist de la mariée',
+    wishlist_groom_msg: 'Cadeau(x) souhaité(s) par le marié',
+    wishlist_bride_msg: 'Cadeau(x) souhaité(s) par la mariée',
     wishlist_groom: '',
     wishlist_bride: '',
   };
@@ -178,6 +229,31 @@ async function initSchema() {
        ON CONFLICT (key) DO NOTHING`,
       [k, v]
     );
+  }
+
+  // Comptes (super-administrateur + organisateurs).
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id            BIGSERIAL PRIMARY KEY,
+      username      TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      role          TEXT NOT NULL DEFAULT 'organizer',
+      created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+
+  // Amorçage du super-administrateur au premier démarrage.
+  const { rows: uCount } = await pool.query('SELECT COUNT(*)::int AS n FROM users');
+  if (uCount[0].n === 0) {
+    const { hashPassword } = require('./password');
+    const superUser = (process.env.SUPER_ADMIN_USER || 'admin').trim().toLowerCase();
+    const superPass =
+      process.env.SUPER_ADMIN_PASSWORD || process.env.ADMIN_PASSWORD || 'mariage2026';
+    await pool.query(
+      `INSERT INTO users (username, password_hash, role) VALUES ($1, $2, 'super')`,
+      [superUser, hashPassword(superPass)]
+    );
+    console.log(`  • Super-administrateur créé : identifiant « ${superUser} »`);
   }
 
   // Base locale : trace ce qui a été chargé et garantit un instantané valide.

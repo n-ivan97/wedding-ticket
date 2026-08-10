@@ -20,7 +20,10 @@ services:
       # Secrets à renseigner au déploiement (non stockés dans le dépôt).
       - key: DATABASE_URL
         sync: false
-      - key: ADMIN_PASSWORD
+      # Compte super-administrateur créé au premier démarrage.
+      - key: SUPER_ADMIN_USER
+        value: admin
+      - key: SUPER_ADMIN_PASSWORD
         sync: false
       # Valeurs INITIALES — ensuite modifiables dans l'espace organisateur.
       - key: EVENT_NAME

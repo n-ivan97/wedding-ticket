@@ -1,5 +1,5 @@
 // Rendu partagé d'un billet (utilisé côté invité et sur la page /t/:token).
-function renderTicket({ token, guestName, seq, eventName, eventDate, codeLabel, checkedIn, watermarkUrl }) {
+function renderTicket({ token, guestName, seq, eventName, eventDate, codeLabel, tableName, checkedIn, watermarkUrl }) {
   const el = document.createElement('div');
   el.className = 'ticket' + (checkedIn ? ' checked' : '');
   const ref = token.slice(0, 8).toUpperCase();
@@ -23,6 +23,7 @@ function renderTicket({ token, guestName, seq, eventName, eventDate, codeLabel, 
         <div class="meta">
           ${eventDate ? escapeHtml(eventDate) + ' &nbsp;·&nbsp; ' : ''}Billet n° ${seq}<br/>
           Réf. ${ref}${codeLabel ? ' &nbsp;·&nbsp; ' + escapeHtml(codeLabel) : ''}
+          ${tableName ? '<br/><span class="table-tag">🍽️ Table : ' + escapeHtml(tableName) + '</span>' : ''}
           ${checkedIn ? '<br/><span class="badge on" style="margin-top:6px">✓ Entrée validée</span>' : ''}
         </div>
       </div>

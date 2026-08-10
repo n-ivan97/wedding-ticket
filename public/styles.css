@@ -259,6 +259,11 @@ button:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; transform
 .ticket .actions { padding: 0 24px 22px; display: flex; gap: 10px; flex-wrap: wrap; }
 .ticket.checked { box-shadow: var(--shadow), inset 0 0 0 2px var(--ok); }
 
+.table-tag {
+  display: inline-block; margin-top: 6px; padding: 3px 10px; border-radius: 8px;
+  background: var(--orange-soft); color: var(--orange-deep);
+  font-size: 12px; font-weight: 600; letter-spacing: .01em;
+}
 .badge {
   display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px;
   font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
@@ -301,6 +306,49 @@ td code {
 .dot.here { background: var(--ok); }
 .dot.away { background: var(--faint); }
 .mini { padding: 6px 12px; font-size: 10.5px; }
+.mini-select { padding: 7px 10px; font-size: 13px; border-radius: 8px; width: auto; min-width: 160px; }
+
+/* ---------- Notification flottante ---------- */
+#toast {
+  position: fixed; left: 50%; bottom: 28px; z-index: 200;
+  transform: translateX(-50%) translateY(18px);
+  padding: 12px 22px; border-radius: 999px; color: #fff;
+  font-size: 14px; font-weight: 500; letter-spacing: .01em;
+  opacity: 0; pointer-events: none; box-shadow: var(--shadow);
+  transition: opacity .2s, transform .2s;
+}
+#toast.ok { background: var(--ok); }
+#toast.err { background: var(--err); }
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* ---------- Paramètres : nav à gauche, contenu à droite ---------- */
+.settings-layout { display: flex; gap: 24px; align-items: flex-start; }
+.settings-nav {
+  flex: 0 0 236px; position: sticky; top: 20px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 16px;
+  padding: 12px; box-shadow: var(--shadow-soft); display: flex; flex-direction: column; gap: 3px;
+}
+.settings-nav button {
+  text-align: left; justify-content: flex-start; background: transparent; border: none;
+  color: var(--ink-soft); padding: 12px 14px; border-radius: 10px;
+  font-size: 14px; font-weight: 500; letter-spacing: .01em; text-transform: none;
+}
+.settings-nav button:hover { background: var(--bg-2); color: var(--ink); box-shadow: none; }
+.settings-nav button.active { background: var(--orange-soft); color: var(--orange-deep); }
+.settings-nav .settings-version {
+  margin-top: 8px; padding: 12px 14px 4px; border-top: 1px solid var(--line-soft);
+  color: var(--faint); font-size: 12px; letter-spacing: .04em;
+}
+.settings-content { flex: 1 1 auto; min-width: 0; }
+.settings-content .card { margin-top: 0; }
+.settings-panel { display: none; }
+.settings-panel.active { display: block; }
+@media (max-width: 760px) {
+  .settings-layout { flex-direction: column; }
+  .settings-nav { position: static; flex: none; width: 100%; flex-direction: row; flex-wrap: wrap; }
+  .settings-nav button { flex: 1 1 auto; text-align: center; justify-content: center; }
+  .settings-nav .settings-version { flex-basis: 100%; text-align: center; border-top: none; }
+}
 
 /* ---------- Wishlists défilantes (écran invité) ---------- */
 .wishbar {
@@ -312,29 +360,35 @@ td code {
 }
 .wishrow {
   display: flex; align-items: stretch;
-  white-space: nowrap; height: 42px; border-bottom: 1px solid var(--line-soft);
+  white-space: nowrap; height: 52px; border-bottom: 1px solid var(--line-soft);
 }
 .wishrow:last-child { border-bottom: none; }
 .wishrow .lead {
-  flex: none; display: flex; align-items: center; gap: 6px; padding: 0 16px;
-  font-size: 10.5px; letter-spacing: .16em; text-transform: uppercase; font-weight: 600;
+  flex: none; width: 190px; display: flex; align-items: center; gap: 9px; padding: 0 16px;
+  white-space: normal; line-height: 1.15; font-size: 12px; font-weight: 600; letter-spacing: .01em;
   color: #fff; background: var(--orange); z-index: 2;
 }
+.wishrow .lead .ic { flex: none; font-size: 18px; }
 .wishrow.bride .lead { background: var(--gold); }
 .wishviewport { flex: 1 1 auto; min-width: 0; overflow: hidden; display: flex; align-items: center; }
 .wishtrack { flex: 0 0 auto; display: inline-flex; align-items: center; will-change: transform; }
 .wishtrack.left { animation: wl-left var(--wl-dur, 40s) linear infinite; }
 .wishtrack.right { animation: wl-right var(--wl-dur, 40s) linear infinite; }
 .wishtrack .seg {
-  display: inline-flex; align-items: center; padding: 0 3rem;
-  font-size: 14px; color: var(--ink-soft);
+  display: inline-flex; align-items: center; gap: 2.4rem; padding: 0 1.2rem;
+  font-size: 15.5px; color: var(--ink);
 }
-.wishtrack .seg b { color: var(--orange); font-weight: 600; letter-spacing: .01em; }
-.wishrow.bride .wishtrack .seg b { color: var(--gold-deep); }
+.wishtrack .seg .gift { display: inline-flex; align-items: center; gap: 8px; }
+.wishtrack .seg .gift .ic { font-size: 18px; }
+@media (max-width: 560px) {
+  .wishrow { height: 48px; }
+  .wishrow .lead { width: 128px; font-size: 10.5px; }
+  .wishtrack .seg { font-size: 14px; gap: 1.6rem; }
+}
 .wishbar:hover .wishtrack { animation-play-state: paused; }
 @keyframes wl-left { from { transform: translateX(0); } to { transform: translateX(-50%); } }
 @keyframes wl-right { from { transform: translateX(-50%); } to { transform: translateX(0); } }
-body.has-wishbar { padding-bottom: 96px; }
+body.has-wishbar { padding-bottom: 124px; }
 @media print { .wishbar { display: none !important; } body.has-wishbar { padding-bottom: 0; } }
 
 footer.foot { text-align: center; color: var(--muted); font-size: 12px; letter-spacing: .16em; text-transform: uppercase; padding: 36px 0 8px; }

@@ -8,8 +8,8 @@ const DEFAULTS = {
   color_primary: '#e07a2d',
   color_secondary: '#b58f4f',
   watermark_url: '',
-  wishlist_groom_msg: 'Ceci est la wishlist du marié',
-  wishlist_bride_msg: 'Ceci est la wishlist de la mariée',
+  wishlist_groom_msg: 'Cadeau(x) souhaité(s) par le marié',
+  wishlist_bride_msg: 'Cadeau(x) souhaité(s) par la mariée',
   wishlist_groom: '',
   wishlist_bride: '',
 };

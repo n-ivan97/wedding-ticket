@@ -17,7 +17,9 @@
     <!-- Connexion -->
     <section class="card" id="loginCard" style="max-width:440px;margin-inline:auto">
       <div class="eyebrow">Accès réservé</div>
-      <label for="pw">Mot de passe organisateur</label>
+      <label for="user">Identifiant</label>
+      <input id="user" type="text" autocomplete="username" placeholder="Votre identifiant" autocapitalize="none" spellcheck="false" />
+      <label for="pw" style="margin-top:14px">Mot de passe</label>
       <input id="pw" type="password" autocomplete="current-password" placeholder="••••••••" />
       <div id="loginMsg"></div>
       <div class="row" style="margin-top:22px">
@@ -65,6 +67,11 @@
             <input id="expiresAt" type="datetime-local" />
             <div class="hint">Le code expire aussi automatiquement une fois tous ses billets édités.</div>
           </div>
+          <div class="grow field">
+            <label for="codeTable">Table (optionnel)</label>
+            <select id="codeTable"><option value="">— Aucune —</option></select>
+            <div class="hint">Réserve les places à une table (créée dans Paramètres → Plan de table).</div>
+          </div>
         </div>
         <div id="createMsg"></div>
         <div class="row" style="margin-top:22px">
@@ -85,7 +92,7 @@
           <table id="codesTable">
             <thead>
               <tr>
-                <th>Code</th><th>Étiquette</th><th>Utilisés / Max</th>
+                <th>Code</th><th>Étiquette</th><th>Table</th><th>Utilisés / Max</th>
                 <th>Présents</th><th>Expire</th><th>État</th><th></th>
               </tr>
             </thead>
@@ -96,63 +103,159 @@
       </section>
       </div><!-- /viewDash -->
 
-      <!-- ===== Vue Paramètres ===== -->
+      <!-- ===== Vue Paramètres (nav à gauche, contenu à droite) ===== -->
       <div id="viewSettings" class="hidden">
-        <div class="row no-print" style="margin-bottom:6px">
+        <div class="row no-print" style="margin-bottom:14px">
           <button id="btnBackDash" class="ghost small">← Tableau de bord</button>
         </div>
 
-        <section class="card">
-          <div class="eyebrow">Paramètres</div>
-          <h3 class="serif">L'événement</h3>
-          <div class="row" style="margin-top:20px">
-            <div class="grow field">
-              <label for="setName">Prénoms des mariés</label>
-              <input id="setName" type="text" maxlength="120" placeholder="Ex : Syntyche & Ivan" />
-              <div class="hint">S'affiche sur le site des invités et sur les billets.</div>
-            </div>
-            <div class="grow field">
-              <label for="setDate">Date du mariage</label>
-              <input id="setDate" type="text" maxlength="120" placeholder="Ex : Samedi 12 septembre 2026" />
-            </div>
-          </div>
-          <div class="row" style="margin-top:14px; align-items:flex-end">
-            <div class="field">
-              <label for="setPrimary">Couleur principale</label>
-              <input id="setPrimary" type="color" value="#e07a2d" style="height:48px; padding:4px; width:96px" />
-            </div>
-            <div class="field">
-              <label for="setSecondary">Couleur secondaire</label>
-              <input id="setSecondary" type="color" value="#b58f4f" style="height:48px; padding:4px; width:96px" />
-            </div>
-          </div>
-        </section>
+        <div class="settings-layout">
+          <nav class="settings-nav">
+            <button class="active" data-sec="event">L'événement</button>
+            <button data-sec="appearance">Apparence</button>
+            <button data-sec="wishlists">Cadeaux souhaités</button>
+            <button data-sec="tables">Plan de table</button>
+            <button data-sec="account">Mon compte</button>
+            <button class="super-only" data-sec="accounts" style="display:none">Comptes organisateurs</button>
+            <div class="settings-version" id="settingsVersion"></div>
+          </nav>
 
-        <section class="card">
-          <div class="eyebrow">Wishlists</div>
-          <h3 class="serif">Listes de cadeaux</h3>
-          <div class="hint" style="margin-top:6px">
-            Un cadeau par ligne. Ces listes <b>défilent sur l'écran des invités</b> pendant qu'ils saisissent leur code et génèrent leurs billets.
-          </div>
-          <div class="row" style="margin-top:18px; align-items:flex-start">
-            <div class="grow field">
-              <label for="wlGroomMsg">Message du marié</label>
-              <input id="wlGroomMsg" type="text" maxlength="160" placeholder="Ceci est la wishlist du marié" />
-              <label for="wlGroom" style="margin-top:14px">Cadeaux du marié</label>
-              <textarea id="wlGroom" rows="7" placeholder="Un cadeau par ligne…&#10;Ex : Montre automatique&#10;Cave à vin&#10;Week-end à Rome"></textarea>
-            </div>
-            <div class="grow field">
-              <label for="wlBrideMsg">Message de la mariée</label>
-              <input id="wlBrideMsg" type="text" maxlength="160" placeholder="Ceci est la wishlist de la mariée" />
-              <label for="wlBride" style="margin-top:14px">Cadeaux de la mariée</label>
-              <textarea id="wlBride" rows="7" placeholder="Un cadeau par ligne…&#10;Ex : Service de table&#10;Bon spa&#10;Appareil photo"></textarea>
-            </div>
-          </div>
-        </section>
+          <div class="settings-content">
+            <!-- L'événement -->
+            <section class="card settings-panel active" data-panel="event">
+              <div class="eyebrow">Paramètres</div>
+              <h3 class="serif">L'événement</h3>
+              <div class="field" style="margin-top:20px">
+                <label for="setName">Prénoms des mariés</label>
+                <input id="setName" type="text" maxlength="120" placeholder="Ex : Syntyche & Ivan" />
+                <div class="hint">S'affiche sur le site des invités, les billets et le monogramme.</div>
+              </div>
+              <div class="field" style="margin-top:16px">
+                <label for="setDate">Date du mariage</label>
+                <input id="setDate" type="text" maxlength="120" placeholder="Ex : Samedi 12 septembre 2026" />
+              </div>
+              <div class="row end" style="margin-top:20px">
+                <button class="gold" data-save="event">Enregistrer</button>
+              </div>
+            </section>
 
-        <div class="row end" style="margin-top:4px">
-          <div id="settingsMsg" class="grow"></div>
-          <button id="saveSettings" class="gold">Enregistrer les paramètres</button>
+            <!-- Apparence -->
+            <section class="card settings-panel" data-panel="appearance">
+              <div class="eyebrow">Paramètres</div>
+              <h3 class="serif">Apparence</h3>
+              <div class="hint" style="margin-top:6px">Les couleurs s'appliquent au site, aux billets et au monogramme.</div>
+              <div class="row" style="margin-top:18px; align-items:flex-end">
+                <div class="field">
+                  <label for="setPrimary">Couleur principale</label>
+                  <input id="setPrimary" type="color" value="#e07a2d" style="height:48px; padding:4px; width:96px" />
+                </div>
+                <div class="field">
+                  <label for="setSecondary">Couleur secondaire</label>
+                  <input id="setSecondary" type="color" value="#b58f4f" style="height:48px; padding:4px; width:96px" />
+                </div>
+              </div>
+              <div class="row end" style="margin-top:20px">
+                <button class="gold" data-save="appearance">Enregistrer</button>
+              </div>
+            </section>
+
+            <!-- Wishlists -->
+            <section class="card settings-panel" data-panel="wishlists">
+              <div class="eyebrow">Paramètres</div>
+              <h3 class="serif">Listes de cadeaux</h3>
+              <div class="hint" style="margin-top:6px">
+                Un cadeau par ligne. Ces listes <b>défilent sur l'écran des invités</b> pendant qu'ils saisissent leur code et génèrent leurs billets. Une icône est ajoutée automatiquement devant chaque cadeau.
+              </div>
+              <div class="row" style="margin-top:18px; align-items:flex-start">
+                <div class="grow field">
+                  <label for="wlGroomMsg">Libellé (marié)</label>
+                  <input id="wlGroomMsg" type="text" maxlength="160" placeholder="Cadeau(x) souhaité(s) par le marié" />
+                  <label for="wlGroom" style="margin-top:14px">Cadeaux du marié</label>
+                  <textarea id="wlGroom" rows="7" placeholder="Un cadeau par ligne…&#10;Montre automatique&#10;Cave à vin&#10;Week-end à Rome"></textarea>
+                </div>
+                <div class="grow field">
+                  <label for="wlBrideMsg">Libellé (mariée)</label>
+                  <input id="wlBrideMsg" type="text" maxlength="160" placeholder="Cadeau(x) souhaité(s) par la mariée" />
+                  <label for="wlBride" style="margin-top:14px">Cadeaux de la mariée</label>
+                  <textarea id="wlBride" rows="7" placeholder="Un cadeau par ligne…&#10;Service de table&#10;Bon spa&#10;Appareil photo"></textarea>
+                </div>
+              </div>
+              <div class="row end" style="margin-top:20px">
+                <button class="gold" data-save="wishlists">Enregistrer</button>
+              </div>
+            </section>
+
+            <!-- Plan de table -->
+            <section class="card settings-panel" data-panel="tables">
+              <div class="eyebrow">Paramètres</div>
+              <h3 class="serif">Plan de table</h3>
+              <div class="hint" style="margin-top:6px">
+                Crée tes tables et leur nombre de places. Ensuite, affecte une table à un code (à la création, ou depuis « Billets » dans le tableau de bord). Chaque code réserve autant de places que son nombre de billets max.
+              </div>
+              <div class="row" style="margin-top:18px; align-items:flex-end">
+                <div class="grow field">
+                  <label for="tableName">Nom de la table</label>
+                  <input id="tableName" type="text" maxlength="80" placeholder="Ex : Table des Roses, Table 1…" />
+                </div>
+                <div class="field">
+                  <label for="tableSeats">Places</label>
+                  <input id="tableSeats" type="number" min="1" max="100" value="10" style="width:110px" />
+                </div>
+                <button id="createTable" class="gold">Ajouter</button>
+              </div>
+              <div id="tableMsg"></div>
+              <div class="table-scroll" style="margin-top:16px">
+                <table id="tablesTable">
+                  <thead><tr><th>Table</th><th>Places</th><th>Réservées</th><th>Restantes</th><th></th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </section>
+
+            <!-- Mon compte -->
+            <section class="card settings-panel" data-panel="account">
+              <div class="eyebrow">Paramètres</div>
+              <h3 class="serif">Mon compte</h3>
+              <div class="hint" id="whoami" style="margin-top:6px"></div>
+              <div class="field" style="margin-top:16px; max-width:420px">
+                <label for="pwCurrent">Mot de passe actuel</label>
+                <input id="pwCurrent" type="password" autocomplete="current-password" />
+                <label for="pwNew" style="margin-top:14px">Nouveau mot de passe</label>
+                <input id="pwNew" type="password" autocomplete="new-password" placeholder="Au moins 6 caractères" />
+                <label for="pwNew2" style="margin-top:14px">Confirmer le nouveau mot de passe</label>
+                <input id="pwNew2" type="password" autocomplete="new-password" />
+              </div>
+              <div id="pwMsg"></div>
+              <div class="row end" style="margin-top:18px">
+                <button id="savePw" class="gold">Mettre à jour</button>
+              </div>
+            </section>
+
+            <!-- Comptes organisateurs (super) -->
+            <section class="card settings-panel super-only" data-panel="accounts">
+              <div class="eyebrow">Super-administrateur</div>
+              <h3 class="serif">Comptes organisateurs</h3>
+              <div class="hint" style="margin-top:6px">Crée des accès pour les personnes qui géreront les billets et l'entrée le jour J.</div>
+              <div class="row" style="margin-top:18px; align-items:flex-end">
+                <div class="field">
+                  <label for="newUser">Identifiant</label>
+                  <input id="newUser" type="text" autocapitalize="none" spellcheck="false" placeholder="ex : marie" />
+                </div>
+                <div class="grow field">
+                  <label for="newPass">Mot de passe</label>
+                  <input id="newPass" type="text" placeholder="Au moins 6 caractères" />
+                </div>
+                <button id="createAccount" class="gold">Créer le compte</button>
+              </div>
+              <div id="accountMsg"></div>
+              <div class="table-scroll" style="margin-top:16px">
+                <table id="accountsTable">
+                  <thead><tr><th>Identifiant</th><th>Rôle</th><th>Créé le</th><th></th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </section>
+          </div>
         </div>
       </div><!-- /viewSettings -->
     </div>

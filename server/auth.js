@@ -16,10 +16,14 @@ function getSecret() {
 }
 
 /**
- * Crée un cookie de session admin signé (httpOnly).
+ * Crée un cookie de session signé (httpOnly) pour un utilisateur.
  */
-function issueSession(res) {
-  const token = jwt.sign({ role: 'admin' }, getSecret(), { expiresIn: '12h' });
+function issueSession(res, user) {
+  const token = jwt.sign(
+    { uid: user.id, username: user.username, role: user.role },
+    getSecret(),
+    { expiresIn: '12h' }
+  );
   res.cookie(COOKIE_NAME, token, {
     httpOnly: true,
     sameSite: 'strict',
@@ -33,7 +37,8 @@ function clearSession(res) {
 }
 
 /**
- * Middleware : bloque l'accès si la session admin est absente/invalide.
+ * Middleware : bloque l'accès si la session est absente/invalide.
+ * Place l'utilisateur dans req.user.
  */
 function requireAdmin(req, res, next) {
   const token = req.cookies ? req.cookies[COOKIE_NAME] : null;
@@ -42,12 +47,22 @@ function requireAdmin(req, res, next) {
   }
   try {
     const payload = jwt.verify(token, getSecret());
-    if (payload.role !== 'admin') throw new Error('rôle invalide');
-    req.admin = true;
+    if (!payload.uid) throw new Error('jeton invalide');
+    req.user = { id: payload.uid, username: payload.username, role: payload.role };
     return next();
   } catch (_err) {
     return res.status(401).json({ error: 'Session invalide ou expirée' });
   }
 }
 
-module.exports = { issueSession, clearSession, requireAdmin, COOKIE_NAME };
+/** Middleware : réservé au super-administrateur. */
+function requireSuper(req, res, next) {
+  requireAdmin(req, res, () => {
+    if (req.user.role !== 'super') {
+      return res.status(403).json({ error: 'Réservé au super-administrateur' });
+    }
+    return next();
+  });
+}
+
+module.exports = { issueSession, clearSession, requireAdmin, requireSuper, COOKIE_NAME };

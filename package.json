@@ -1,6 +1,6 @@
 {
   "name": "billet-wedding",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Application web sécurisée pour générer les billets d'un mariage via des codes.",
   "main": "server/index.js",
   "type": "commonjs",

@@ -110,8 +110,11 @@ router.post('/generate', codeLimiter, async (req, res) => {
 
     // Verrou de ligne : empêche deux requêtes simultanées de dépasser le max.
     const { rows } = await client.query(
-      `SELECT id, code, label, max_tickets, used_count, expires_at, active
-         FROM codes WHERE code = $1 FOR UPDATE`,
+      `SELECT c.id, c.code, c.label, c.max_tickets, c.used_count, c.expires_at,
+              c.active, tb.name AS table_name
+         FROM codes c
+         LEFT JOIN tables tb ON tb.id = c.table_id
+        WHERE c.code = $1 FOR UPDATE OF c`,
       [code]
     );
     if (rows.length === 0) {
@@ -169,6 +172,7 @@ router.post('/generate', codeLimiter, async (req, res) => {
       tickets: created,
       remaining: remaining - names.length,
       label: c.label,
+      tableName: c.table_name || '',
     });
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
@@ -183,8 +187,12 @@ router.post('/generate', codeLimiter, async (req, res) => {
 async function fetchTicket(token) {
   const { rows } = await pool.query(
     `SELECT t.id, t.token, t.guest_name, t.seq, t.checked_in_at,
-            c.label AS code_label, c.code AS code
-       FROM tickets t JOIN codes c ON c.id = t.code_id
+            c.label AS code_label, c.code AS code,
+            COALESCE(tt.name, ct.name) AS table_name
+       FROM tickets t
+       JOIN codes c ON c.id = t.code_id
+       LEFT JOIN tables tt ON tt.id = t.table_id
+       LEFT JOIN tables ct ON ct.id = c.table_id
       WHERE t.token = $1`,
     [token]
   );
@@ -201,6 +209,7 @@ router.get('/ticket/:token', async (req, res) => {
       guestName: t.guest_name,
       seq: t.seq,
       codeLabel: t.code_label,
+      tableName: t.table_name || '',
       checkedIn: !!t.checked_in_at,
       eventName: s.eventName,
       eventDate: s.eventDate,
@@ -233,7 +242,7 @@ router.get('/ticket/:token/pdf', async (req, res) => {
     const s = settings.toPublic(await settings.getAll());
     await streamTicketPdf(res, {
       ticket: t,
-      code: { label: t.code_label },
+      code: { label: t.code_label, tableName: t.table_name },
       qrText: verifyUrl(req, t.token),
       settings: s,
     });

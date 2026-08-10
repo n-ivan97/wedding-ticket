@@ -126,6 +126,7 @@
             eventDate,
             watermarkUrl,
             codeLabel: data.label,
+            tableName: data.tableName,
             checkedIn: false,
           })
         )
@@ -158,6 +159,60 @@
     buildWishbar(d);
   });
 
+  // Détecte une icône adaptée à chaque cadeau (par mots-clés).
+  function normalizeStr(s) {
+    return String(s).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  }
+  function detectGiftIcon(text) {
+    const t = normalizeStr(text);
+    const map = [
+      [/(bague|alliance|bijou|collier|boucle|diamant|joaillerie)/, '💍'],
+      [/(montre|horloge|smartwatch|apple watch)/, '⌚'],
+      [/(champagne|vin|cave|alcool|whisky|bouteille|spiritueux)/, '🍷'],
+      [/(enceinte|jbl|casque|ecouteur|audio|hifi|bluetooth|\bson\b)/, '🔊'],
+      [/(lune de miel|voyage|week-?end|sejour|\bvol\b|avion|rome|paris|venise|croisiere)/, '✈️'],
+      [/(hotel|nuitee|\bnuit\b)/, '🏨'],
+      [/(spa|massage|bien-?etre|hammam|sauna)/, '💆'],
+      [/(decathlon|sport|fitness|\bgym\b|running|musculation)/, '🏅'],
+      [/(velo|bicyclette)/, '🚲'],
+      [/(\bski\b|montagne)/, '⛷️'],
+      [/(plage|\bmer\b|bateau|voilier|paddle)/, '⛵'],
+      [/(table|vaisselle|service|assiette|couvert|verre)/, '🍽️'],
+      [/(robot|patissier|mixeur|cookeo|thermomix|casserole|poele|cuisine)/, '🍳'],
+      [/(barbecue|\bbbq\b|plancha)/, '🍖'],
+      [/(nespresso|cafetiere|cafe|expresso)/, '☕'],
+      [/(parfum|cologne)/, '🌸'],
+      [/(maquillage|cosmetique|beaute|creme|\bsoin\b)/, '💄'],
+      [/(appareil photo|polaroid|camera|\bphoto\b|objectif)/, '📷'],
+      [/(televiseur|television|\btele\b|ecran|moniteur|\btv\b)/, '📺'],
+      [/(refrigerateur|frigo|congelateur|lave-linge|lave-vaisselle|electromenager)/, '🧊'],
+      [/(meuble|armoire|commode|etagere|buffet|canape|fauteuil)/, '🪑'],
+      [/(verrerie|carafe|\bverre\b|flute)/, '🥂'],
+      [/(diner|\brepas\b|gastronomi|restaurant|brunch)/, '🍽️'],
+      [/(ustensile|batterie de cuisine)/, '🍳'],
+      [/(ordinateur|laptop|macbook|\bpc\b|tablette|ipad)/, '💻'],
+      [/(telephone|smartphone|iphone|portable)/, '📱'],
+      [/(console|playstation|xbox|nintendo|switch|manette|jeu video)/, '🎮'],
+      [/(livre|bouquin|roman|\bbd\b)/, '📚'],
+      [/(bouquet|fleur|rose)/, '💐'],
+      [/(plante|jardin|jardinage)/, '🪴'],
+      [/(bougie|\bdeco\b|decoration|cadre|\bvase\b|tableau)/, '🕯️'],
+      [/(\bdrap\b|serviette|couette|oreiller|literie|linge)/, '🛏️'],
+      [/(valise|bagage|trolley)/, '🧳'],
+      [/(\bsac\b|maroquinerie|portefeuille|pochette)/, '👜'],
+      [/(chaussure|basket|sneaker|escarpin)/, '👟'],
+      [/(\brobe\b|costume|vetement|manteau|habit)/, '👗'],
+      [/(guitare|piano|musique|instrument|vinyle)/, '🎸'],
+      [/(voiture|\bauto\b|scooter)/, '🚗'],
+      [/(outil|bricolage|perceuse|visseuse)/, '🛠️'],
+      [/(chocolat|gourmandise|patisserie|gateau|confiserie)/, '🍫'],
+      [/(\bbon\b|carte cadeau|cheque|enveloppe|argent|cash|cagnotte|contribution|participation|\bdon\b)/, '💶'],
+      [/(\bthe\b|theiere|infusion)/, '🍵'],
+    ];
+    for (const [re, ic] of map) if (re.test(t)) return ic;
+    return '🎁';
+  }
+
   // Construit les deux bandeaux défilants (marié / mariée) à partir des réglages.
   function buildWishbar(ev) {
     const bar = $('wishbar');
@@ -165,28 +220,30 @@
     const wl = ev && ev.wishlist;
     if (!wl) return;
 
-    const segOf = (msg, items) => {
-      const list = items && items.length ? items.join(' · ') : '';
-      const inner = list
-        ? `<b>${escapeHtml(msg)}</b> — ${escapeHtml(list)}`
-        : `<b>${escapeHtml(msg)}</b>`;
-      return `<span class="seg">${inner}</span>`;
+    const segOf = (items) => {
+      const gifts = items
+        .map(
+          (it) =>
+            `<span class="gift"><span class="ic">${detectGiftIcon(it)}</span>${escapeHtml(it)}</span>`
+        )
+        .join('');
+      return `<span class="seg">${gifts}</span>`;
     };
-    const rowOf = (cls, dir, label, data) => {
+    const rowOf = (cls, dir, personIcon, data) => {
       if (!data || !data.items || !data.items.length) return '';
-      const len = (data.message || '').length + data.items.join(' · ').length;
-      const dur = Math.max(22, Math.round(len * 0.32));
-      const track = segOf(data.message, data.items).repeat(2);
+      const len = (data.message || '').length + data.items.join(' ').length;
+      const dur = Math.max(24, Math.round(len * 0.45));
+      const track = segOf(data.items).repeat(2);
       return `<div class="wishrow ${cls}">
-        <div class="lead">${label}</div>
+        <div class="lead"><span class="ic">${personIcon}</span><span>${escapeHtml(data.message)}</span></div>
         <div class="wishviewport">
           <div class="wishtrack ${dir}" style="--wl-dur:${dur}s">${track}</div>
         </div>
       </div>`;
     };
 
-    const groom = rowOf('groom', 'right', '🤵 Marié', wl.groom);
-    const bride = rowOf('bride', 'left', '👰 Mariée', wl.bride);
+    const groom = rowOf('groom', 'right', '🤵', wl.groom);
+    const bride = rowOf('bride', 'left', '👰', wl.bride);
     if (!groom && !bride) return;
     bar.innerHTML = groom + bride;
     bar.dataset.built = '1';

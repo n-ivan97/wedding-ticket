@@ -1,10 +1,25 @@
 (function () {
   const $ = (id) => document.getElementById(id);
+  let isSuper = false;
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
       ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])
     );
+  }
+
+  // Petite notification flottante.
+  function flash(text, kind) {
+    let t = $('toast');
+    if (!t) {
+      t = document.createElement('div');
+      t.id = 'toast';
+      document.body.appendChild(t);
+    }
+    t.className = 'toast ' + (kind === 'err' ? 'err' : 'ok') + ' show';
+    t.textContent = text;
+    clearTimeout(t._h);
+    t._h = setTimeout(() => t.classList.remove('show'), 2400);
   }
 
   async function api(path, opts) {
@@ -24,12 +39,14 @@
     $('loginCard').classList.add('hidden');
     $('dash').classList.remove('hidden');
     showView('dash');
+    loadMe();
     loadSettings();
+    loadTables();
     loadStats();
     loadCodes();
   }
 
-  // --- Bascule entre Tableau de bord et Paramètres ---
+  // --- Bascule Tableau de bord / Paramètres ---
   function showView(which) {
     $('viewDash').classList.toggle('hidden', which !== 'dash');
     $('viewSettings').classList.toggle('hidden', which !== 'settings');
@@ -37,11 +54,137 @@
   }
   $('btnSettings').addEventListener('click', () => {
     loadSettings();
+    selectSection('event');
     showView('settings');
   });
   $('btnBackDash').addEventListener('click', () => showView('dash'));
 
-  // --- Réglages de l'événement ---
+  // --- Navigation interne des paramètres (gauche → droite) ---
+  function selectSection(sec) {
+    document.querySelectorAll('.settings-nav [data-sec]').forEach((b) =>
+      b.classList.toggle('active', b.dataset.sec === sec)
+    );
+    document.querySelectorAll('.settings-panel').forEach((p) =>
+      p.classList.toggle('active', p.dataset.panel === sec)
+    );
+    if (sec === 'accounts') loadAccounts();
+    if (sec === 'tables') loadTables();
+  }
+  document.querySelectorAll('.settings-nav [data-sec]').forEach((b) =>
+    b.addEventListener('click', () => selectSection(b.dataset.sec))
+  );
+
+  // --- Plan de table ---
+  let tablesCache = [];
+
+  function fillTableSelect(sel, selectedId) {
+    if (!sel) return;
+    const cur = selectedId == null ? '' : String(selectedId);
+    sel.innerHTML =
+      '<option value="">— Aucune —</option>' +
+      tablesCache
+        .map(
+          (t) =>
+            `<option value="${t.id}" ${String(t.id) === cur ? 'selected' : ''}>${esc(t.name)} (${t.remaining}/${t.seats} libre${t.remaining > 1 ? 's' : ''})</option>`
+        )
+        .join('');
+  }
+
+  async function loadTables() {
+    try {
+      const r = await api('/tables');
+      const { tables } = await r.json();
+      tablesCache = tables;
+      fillTableSelect($('codeTable'), $('codeTable') ? $('codeTable').value : '');
+
+      const tb = $('tablesTable').querySelector('tbody');
+      if (!tables.length) {
+        tb.innerHTML = '<tr><td colspan="5" style="color:var(--muted)">Aucune table pour l\'instant.</td></tr>';
+        return;
+      }
+      tb.innerHTML = tables
+        .map(
+          (t) => `<tr>
+            <td><b>${esc(t.name)}</b></td>
+            <td>${t.seats}</td>
+            <td>${t.reserved}</td>
+            <td><span class="badge ${t.remaining > 0 ? 'on' : 'off'}">${t.remaining}</span></td>
+            <td style="white-space:nowrap">
+              <button class="small ghost mini" data-edittable="${t.id}" data-name="${esc(t.name)}" data-seats="${t.seats}" data-reserved="${t.reserved}">Modifier</button>
+              <button class="small danger mini" data-deltable="${t.id}" data-name="${esc(t.name)}">Supprimer</button>
+            </td>
+          </tr>`
+        )
+        .join('');
+
+      tb.querySelectorAll('[data-edittable]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          const name = prompt('Nom de la table :', b.dataset.name);
+          if (name == null) return;
+          const seats = prompt(
+            `Nombre de places (au moins ${b.dataset.reserved} déjà réservées) :`,
+            b.dataset.seats
+          );
+          if (seats == null) return;
+          const r = await api('/tables/' + b.dataset.edittable, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: name.trim(), seats: Number(seats) }),
+          });
+          const d = await r.json();
+          flash(r.ok ? 'Table mise à jour ✓' : d.error || 'Erreur', r.ok ? 'ok' : 'err');
+          loadTables();
+          loadCodes();
+        })
+      );
+      tb.querySelectorAll('[data-deltable]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          if (!confirm(`Supprimer la table « ${b.dataset.name} » ? Les codes qui y étaient rattachés seront libérés.`)) return;
+          const r = await api('/tables/' + b.dataset.deltable, { method: 'DELETE' });
+          if (r.ok) { flash('Table supprimée', 'ok'); loadTables(); loadCodes(); }
+          else { const d = await r.json(); flash(d.error || 'Erreur', 'err'); }
+        })
+      );
+    } catch (_e) {}
+  }
+
+  $('createTable').addEventListener('click', async () => {
+    const name = $('tableName').value.trim();
+    const seats = Number($('tableSeats').value);
+    $('tableMsg').innerHTML = '';
+    $('createTable').disabled = true;
+    try {
+      const r = await api('/tables', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, seats }),
+      });
+      const d = await r.json();
+      if (!r.ok) return ($('tableMsg').innerHTML = `<div class="msg err">${esc(d.error)}</div>`);
+      $('tableName').value = '';
+      loadTables();
+    } catch (_e) {} finally {
+      $('createTable').disabled = false;
+    }
+  });
+
+  // --- Qui suis-je (rôle + version) ---
+  async function loadMe() {
+    try {
+      const r = await api('/me');
+      const me = await r.json();
+      isSuper = me.role === 'super';
+      $('settingsVersion').textContent = 'Billet Wedding · v' + me.appVersion;
+      $('whoami').innerHTML =
+        `Connecté en tant que <b>${esc(me.username)}</b> — ` +
+        (isSuper ? 'super-administrateur.' : 'organisateur.');
+      document.querySelectorAll('.super-only').forEach((el) => {
+        el.style.display = isSuper ? '' : 'none';
+      });
+    } catch (_e) {}
+  }
+
+  // --- Charger les réglages ---
   async function loadSettings() {
     try {
       const r = await api('/settings');
@@ -57,61 +200,174 @@
     } catch (_e) {}
   }
 
-  // Aperçu en direct des couleurs pendant la sélection.
+  // Aperçu couleurs en direct.
   ['setPrimary', 'setSecondary'].forEach((id) =>
     $(id).addEventListener('input', () =>
       window.applyTheme($('setPrimary').value, $('setSecondary').value)
     )
   );
 
-  $('saveSettings').addEventListener('click', async () => {
-    $('saveSettings').disabled = true;
-    $('settingsMsg').innerHTML = '';
+  // Enregistrement par section.
+  document.querySelectorAll('[data-save]').forEach((btn) =>
+    btn.addEventListener('click', () => saveSection(btn.dataset.save, btn))
+  );
+  async function saveSection(section, btn) {
+    let body = {};
+    if (section === 'event') {
+      body = { eventName: $('setName').value.trim(), eventDate: $('setDate').value.trim() };
+    } else if (section === 'appearance') {
+      body = { colorPrimary: $('setPrimary').value, colorSecondary: $('setSecondary').value };
+    } else if (section === 'wishlists') {
+      body = {
+        wishlistGroomMsg: $('wlGroomMsg').value.trim(),
+        wishlistBrideMsg: $('wlBrideMsg').value.trim(),
+        wishlistGroom: $('wlGroom').value,
+        wishlistBride: $('wlBride').value,
+      };
+    }
+    btn.disabled = true;
     try {
       const r = await api('/settings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          eventName: $('setName').value.trim(),
-          eventDate: $('setDate').value.trim(),
-          colorPrimary: $('setPrimary').value,
-          colorSecondary: $('setSecondary').value,
-          wishlistGroomMsg: $('wlGroomMsg').value.trim(),
-          wishlistBrideMsg: $('wlBrideMsg').value.trim(),
-          wishlistGroom: $('wlGroom').value,
-          wishlistBride: $('wlBride').value,
-        }),
+        body: JSON.stringify(body),
       });
       const s = await r.json();
-      if (!r.ok) {
-        $('settingsMsg').innerHTML = `<div class="msg err">${esc(s.error)}</div>`;
-        return;
-      }
-      window.applyTheme(s.colorPrimary, s.colorSecondary);
-      $('settingsMsg').innerHTML =
-        '<div class="msg ok">Réglages enregistrés. Le site des invités est à jour.</div>';
+      if (!r.ok) return flash(s.error || 'Erreur', 'err');
+      if (section === 'appearance') window.applyTheme(s.colorPrimary, s.colorSecondary);
+      flash('Enregistré ✓', 'ok');
     } catch (_e) {} finally {
-      $('saveSettings').disabled = false;
+      btn.disabled = false;
+    }
+  }
+
+  // --- Changer mon mot de passe ---
+  $('savePw').addEventListener('click', async () => {
+    const cur = $('pwCurrent').value;
+    const n1 = $('pwNew').value;
+    const n2 = $('pwNew2').value;
+    $('pwMsg').innerHTML = '';
+    if (n1.length < 6)
+      return ($('pwMsg').innerHTML = '<div class="msg err">Au moins 6 caractères.</div>');
+    if (n1 !== n2)
+      return ($('pwMsg').innerHTML =
+        '<div class="msg err">Les deux mots de passe ne correspondent pas.</div>');
+    $('savePw').disabled = true;
+    try {
+      const r = await api('/account/password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ currentPassword: cur, newPassword: n1 }),
+      });
+      const d = await r.json();
+      if (!r.ok) return ($('pwMsg').innerHTML = `<div class="msg err">${esc(d.error)}</div>`);
+      $('pwCurrent').value = $('pwNew').value = $('pwNew2').value = '';
+      $('pwMsg').innerHTML = '<div class="msg ok">Mot de passe mis à jour.</div>';
+    } catch (_e) {} finally {
+      $('savePw').disabled = false;
     }
   });
 
-  // --- Auth ---
-  $('loginBtn').addEventListener('click', login);
-  $('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
-  async function login() {
+  // --- Comptes organisateurs (super) ---
+  $('createAccount').addEventListener('click', async () => {
+    const username = $('newUser').value.trim();
+    const password = $('newPass').value;
+    $('accountMsg').innerHTML = '';
+    $('createAccount').disabled = true;
+    try {
+      const r = await api('/accounts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, password }),
+      });
+      const d = await r.json();
+      if (!r.ok) return ($('accountMsg').innerHTML = `<div class="msg err">${esc(d.error)}</div>`);
+      $('newUser').value = '';
+      $('newPass').value = '';
+      $('accountMsg').innerHTML = `<div class="msg ok">Compte « ${esc(d.account.username)} » créé.</div>`;
+      loadAccounts();
+    } catch (_e) {} finally {
+      $('createAccount').disabled = false;
+    }
+  });
+
+  async function loadAccounts() {
+    try {
+      const r = await api('/accounts');
+      if (!r.ok) return;
+      const { accounts } = await r.json();
+      const tb = $('accountsTable').querySelector('tbody');
+      tb.innerHTML = accounts
+        .map((a) => {
+          const role =
+            a.role === 'super'
+              ? '<span class="badge on">Super-admin</span>'
+              : '<span class="badge off">Organisateur</span>';
+          const actions =
+            a.role === 'super'
+              ? '<span class="hint" style="margin:0">Compte protégé</span>'
+              : `<button class="small ghost mini" data-resetpw="${a.id}" data-user="${esc(a.username)}">Réinitialiser</button>
+                 <button class="small danger mini" data-delacc="${a.id}" data-user="${esc(a.username)}">Supprimer</button>`;
+          return `<tr>
+            <td><b>${esc(a.username)}</b></td>
+            <td>${role}</td>
+            <td>${new Date(a.created_at).toLocaleDateString('fr-FR')}</td>
+            <td style="white-space:nowrap">${actions}</td>
+          </tr>`;
+        })
+        .join('');
+
+      tb.querySelectorAll('[data-delacc]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          if (!confirm(`Supprimer le compte « ${b.dataset.user} » ?`)) return;
+          const r = await api('/accounts/' + b.dataset.delacc, { method: 'DELETE' });
+          if (r.ok) { flash('Compte supprimé', 'ok'); loadAccounts(); }
+          else { const d = await r.json(); flash(d.error || 'Erreur', 'err'); }
+        })
+      );
+      tb.querySelectorAll('[data-resetpw]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          const np = prompt(`Nouveau mot de passe pour « ${b.dataset.user} » (min. 6 caractères) :`);
+          if (!np) return;
+          const r = await api('/accounts/' + b.dataset.resetpw + '/password', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ newPassword: np }),
+          });
+          const d = await r.json();
+          flash(r.ok ? 'Mot de passe réinitialisé ✓' : d.error || 'Erreur', r.ok ? 'ok' : 'err');
+        })
+      );
+    } catch (_e) {}
+  }
+
+  // --- Authentification ---
+  function login() {
+    doLogin();
+  }
+  async function doLogin() {
     $('loginBtn').disabled = true;
+    $('loginMsg').innerHTML = '';
     try {
       const r = await fetch('/api/admin/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: $('pw').value }),
+        body: JSON.stringify({ username: $('user').value.trim(), password: $('pw').value }),
       });
-      if (r.ok) { $('pw').value = ''; showDash(); }
-      else $('loginMsg').innerHTML = '<div class="msg err">Mot de passe incorrect.</div>';
+      if (r.ok) {
+        $('pw').value = '';
+        showDash();
+      } else {
+        const d = await r.json().catch(() => ({}));
+        $('loginMsg').innerHTML = `<div class="msg err">${esc(d.error || 'Identifiant ou mot de passe incorrect.')}</div>`;
+      }
     } finally {
       $('loginBtn').disabled = false;
     }
   }
+  $('loginBtn').addEventListener('click', login);
+  $('user').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('pw').focus(); });
+  $('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
   $('logoutBtn').addEventListener('click', async () => {
     await fetch('/api/admin/logout', { method: 'POST' });
     showLogin();
@@ -144,6 +400,7 @@
         quantity: Number($('quantity').value),
         label: $('label').value.trim(),
         expiresAt: $('expiresAt').value || null,
+        tableId: $('codeTable').value || null,
       };
       const r = await api('/codes', {
         method: 'POST',
@@ -163,6 +420,7 @@
       $('label').value = '';
       loadStats();
       loadCodes();
+      loadTables();
     } catch (_e) {} finally {
       $('createBtn').disabled = false;
     }
@@ -177,7 +435,7 @@
       const { codes } = await r.json();
       const tbody = $('codesTable').querySelector('tbody');
       if (!codes.length) {
-        tbody.innerHTML = '<tr><td colspan="7" style="color:var(--muted)">Aucun code pour l\'instant.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" style="color:var(--muted)">Aucun code pour l\'instant.</td></tr>';
         return;
       }
       tbody.innerHTML = codes.map((c) => {
@@ -190,12 +448,13 @@
         return `<tr>
           <td><code>${esc(c.code)}</code></td>
           <td>${esc(c.label) || '—'}</td>
+          <td>${c.table_name ? esc(c.table_name) : '<span style="color:var(--faint)">—</span>'}</td>
           <td>${c.used_count} / ${c.max_tickets}</td>
           <td>${c.checked_in}</td>
           <td>${c.expires_at ? new Date(c.expires_at).toLocaleString('fr-FR') : '—'}</td>
           <td><span class="badge ${cls}">${state}</span></td>
           <td style="white-space:nowrap">
-            <button class="small ghost mini" data-detail="${c.id}" data-code="${esc(c.code)}" data-label="${esc(c.label || '')}">Billets</button>
+            <button class="small ghost mini" data-detail="${c.id}" data-code="${esc(c.code)}" data-label="${esc(c.label || '')}" data-tableid="${c.table_id || ''}">Billets</button>
             <button class="small ghost mini" data-toggle="${c.id}">${c.active ? 'Désactiver' : 'Activer'}</button>
             <button class="small danger mini" data-delcode="${c.id}" data-code="${esc(c.code)}">Supprimer</button>
           </td>
@@ -212,7 +471,7 @@
 
       tbody.querySelectorAll('[data-detail]').forEach((b) =>
         b.addEventListener('click', () =>
-          loadCodeDetail(b.dataset.detail, b.dataset.code, b.dataset.label)
+          loadCodeDetail(b.dataset.detail, b.dataset.code, b.dataset.label, b.dataset.tableid)
         )
       );
 
@@ -228,32 +487,44 @@
     } catch (_e) {}
   }
 
-  // --- Détail d'un code : liste des billets + présences ---
+  // --- Détail d'un code : billets + présences + table ---
   async function loadCodeDetail(id, code, label) {
     try {
       const r = await api('/codes/' + id + '/tickets');
-      const { tickets } = await r.json();
+      const { tickets, codeTableId, codeTableName } = await r.json();
       const box = $('codeDetail');
-      if (!tickets.length) {
-        box.innerHTML = `<div class="detail"><div class="detail-head"><span class="t">${esc(code)}</span>
-          <button class="ghost small" data-close>Fermer</button></div>
-          <div class="hint">Aucun billet édité pour ce code pour l'instant.</div></div>`;
-      } else {
-        const present = tickets.filter((t) => t.checked_in_at).length;
-        box.innerHTML = `<div class="detail">
-          <div class="detail-head">
-            <span class="t">${esc(code)}${label ? ' — ' + esc(label) : ''}</span>
-            <span class="hint" style="margin:0">${present} / ${tickets.length} présent(s)</span>
-            <button class="ghost small" data-close>Fermer</button>
-          </div>
-          <div class="table-scroll"><table><thead><tr>
-            <th>Invité·e</th><th>N°</th><th>Présence</th><th></th>
+      const present = tickets.filter((t) => t.checked_in_at).length;
+      const groupMode = !!codeTableId;
+
+      const assign = `<div class="row" style="margin:2px 0 6px; gap:10px; align-items:center">
+          <span class="hint" style="margin:0">Table du groupe (tous les billets) :</span>
+          <select class="assign-table" style="max-width:320px; width:auto"></select>
+        </div>
+        <div class="hint" style="margin:0 0 14px">
+          ${groupMode
+            ? 'Mode groupe : tous les billets sont à cette table. Choisis « — Aucune — » pour placer les billets un par un.'
+            : 'Sans table de groupe, tu peux attribuer une table à chaque billet ci-dessous.'}
+        </div>`;
+
+      const head = `<div class="detail-head">
+          <span class="t">${esc(code)}${label ? ' — ' + esc(label) : ''}</span>
+          ${tickets.length ? `<span class="hint" style="margin:0">${present} / ${tickets.length} présent(s)</span>` : ''}
+          <button class="ghost small" data-close>Fermer</button>
+        </div>`;
+
+      const body = tickets.length
+        ? `<div class="table-scroll"><table><thead><tr>
+            <th>Invité·e</th><th>N°</th><th>Table</th><th>Présence</th><th></th>
           </tr></thead><tbody>
           ${tickets.map((t) => {
             const here = !!t.checked_in_at;
+            const tableCell = groupMode
+              ? `<span class="hint" style="margin:0">↳ ${esc(codeTableName)}</span>`
+              : `<select class="ticket-table mini-select" data-token="${esc(t.token)}"></select>`;
             return `<tr class="pres-row">
               <td><span class="dot ${here ? 'here' : 'away'}"></span>${esc(t.guest_name)}</td>
               <td>${t.seq}</td>
+              <td>${tableCell}</td>
               <td>${here
                 ? '<span class="badge on">Présent·e</span>'
                 : '<span class="badge off">Attendu·e</span>'}</td>
@@ -263,9 +534,56 @@
                 <button class="small danger mini" data-delticket="${esc(t.token)}" data-name="${esc(t.guest_name)}">Supprimer</button>
               </td></tr>`;
           }).join('')}
-          </tbody></table></div>
-        </div>`;
-      }
+          </tbody></table></div>`
+        : `<div class="hint">Aucun billet édité pour ce code pour l'instant.</div>`;
+
+      box.innerHTML = `<div class="detail">${head}${assign}${body}</div>`;
+
+      // Table du groupe.
+      let currentTable = codeTableId ? String(codeTableId) : '';
+      const sel = box.querySelector('.assign-table');
+      fillTableSelect(sel, currentTable);
+      sel.addEventListener('change', async () => {
+        const r2 = await api('/codes/' + id + '/table', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tableId: sel.value || null }),
+        });
+        const d2 = await r2.json();
+        if (!r2.ok) {
+          flash(d2.error || 'Erreur', 'err');
+          sel.value = currentTable;
+          return;
+        }
+        flash('Table mise à jour ✓', 'ok');
+        loadCodeDetail(id, code, label);
+        loadCodes();
+        loadTables();
+      });
+
+      // Table par billet (variante).
+      box.querySelectorAll('.ticket-table').forEach((s) => {
+        fillTableSelect(s, '');
+        const tk = tickets.find((t) => t.token === s.dataset.token);
+        if (tk && tk.table_id) s.value = String(tk.table_id);
+        s.addEventListener('change', async () => {
+          const prev = tk && tk.table_id ? String(tk.table_id) : '';
+          const r3 = await api('/tickets/' + encodeURIComponent(s.dataset.token) + '/table', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tableId: s.value || null }),
+          });
+          const d3 = await r3.json();
+          if (!r3.ok) {
+            flash(d3.error || 'Erreur', 'err');
+            s.value = prev;
+            return;
+          }
+          if (tk) tk.table_id = s.value || null;
+          flash('Table du billet mise à jour ✓', 'ok');
+          loadTables();
+        });
+      });
 
       box.querySelector('[data-close]').addEventListener('click', () => (box.innerHTML = ''));
 
@@ -289,13 +607,14 @@
           loadCodeDetail(id, code, label);
           loadCodes();
           loadStats();
+          loadTables();
         })
       );
       box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     } catch (_e) {}
   }
 
-  // Démarrage : vérifie si déjà connecté.
+  // Démarrage : déjà connecté ?
   fetch('/api/admin/me')
     .then((r) => (r.ok ? showDash() : showLogin()))
     .catch(showLogin);

@@ -1,12 +1,13 @@
 'use strict';
 
-const crypto = require('crypto');
 const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { pool } = require('../db');
 const { generateCode, ALLOWED_MAX } = require('../util');
-const { issueSession, clearSession, requireAdmin } = require('../auth');
+const { issueSession, clearSession, requireAdmin, requireSuper } = require('../auth');
+const { hashPassword, verifyPassword } = require('../password');
 const settings = require('../settings');
+const APP_VERSION = require('../../package.json').version;
 
 const router = express.Router();
 
@@ -61,24 +62,28 @@ const loginLimiter = rateLimit({
   message: { error: 'Trop de tentatives de connexion. Réessaie plus tard.' },
 });
 
-function safeEqual(a, b) {
-  const ba = Buffer.from(String(a));
-  const bb = Buffer.from(String(b));
-  if (ba.length !== bb.length) return false;
-  return crypto.timingSafeEqual(ba, bb);
-}
-
-// --- Connexion ---
-router.post('/login', loginLimiter, (req, res) => {
-  const expected = process.env.ADMIN_PASSWORD || '';
-  if (!expected) {
-    return res.status(500).json({ error: 'ADMIN_PASSWORD non configuré' });
+// --- Connexion (identifiant + mot de passe) ---
+router.post('/login', loginLimiter, async (req, res) => {
+  const username = String(req.body.username || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  if (!username || !password) {
+    return res.status(400).json({ error: 'Identifiant et mot de passe requis' });
   }
-  if (!safeEqual(req.body.password, expected)) {
-    return res.status(401).json({ error: 'Mot de passe incorrect' });
+  try {
+    const { rows } = await pool.query(
+      'SELECT id, username, password_hash, role FROM users WHERE username = $1',
+      [username]
+    );
+    const user = rows[0];
+    if (!user || !verifyPassword(password, user.password_hash)) {
+      return res.status(401).json({ error: 'Identifiant ou mot de passe incorrect' });
+    }
+    issueSession(res, user);
+    return res.json({ ok: true, username: user.username, role: user.role });
+  } catch (err) {
+    console.error('login:', err.message);
+    return res.status(500).json({ error: 'Erreur serveur' });
   }
-  issueSession(res);
-  return res.json({ ok: true });
 });
 
 router.post('/logout', (req, res) => {
@@ -86,7 +91,117 @@ router.post('/logout', (req, res) => {
   return res.json({ ok: true });
 });
 
-router.get('/me', requireAdmin, (req, res) => res.json({ admin: true }));
+router.get('/me', requireAdmin, (req, res) =>
+  res.json({
+    username: req.user.username,
+    role: req.user.role,
+    appVersion: APP_VERSION,
+  })
+);
+
+// --- Changer son propre mot de passe ---
+router.post('/account/password', requireAdmin, async (req, res) => {
+  const current = String(req.body.currentPassword || '');
+  const next = String(req.body.newPassword || '');
+  if (next.length < 6) {
+    return res.status(400).json({ error: 'Le nouveau mot de passe doit faire au moins 6 caractères.' });
+  }
+  try {
+    const { rows } = await pool.query('SELECT password_hash FROM users WHERE id = $1', [
+      req.user.id,
+    ]);
+    if (rows.length === 0) return res.status(404).json({ error: 'Compte introuvable' });
+    if (!verifyPassword(current, rows[0].password_hash)) {
+      return res.status(401).json({ error: 'Mot de passe actuel incorrect' });
+    }
+    await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [
+      hashPassword(next),
+      req.user.id,
+    ]);
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('change password:', err.message);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+// --- Comptes organisateurs (super-administrateur uniquement) ---
+router.get('/accounts', requireSuper, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      'SELECT id, username, role, created_at FROM users ORDER BY role DESC, created_at'
+    );
+    return res.json({ accounts: rows });
+  } catch (err) {
+    console.error('accounts list:', err.message);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.post('/accounts', requireSuper, async (req, res) => {
+  const username = String(req.body.username || '').trim().toLowerCase();
+  const password = String(req.body.password || '');
+  if (!/^[a-z0-9_.-]{3,32}$/.test(username)) {
+    return res.status(400).json({
+      error: "Identifiant : 3 à 32 caractères (lettres, chiffres, . _ -).",
+    });
+  }
+  if (password.length < 6) {
+    return res.status(400).json({ error: 'Mot de passe : au moins 6 caractères.' });
+  }
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO users (username, password_hash, role) VALUES ($1, $2, 'organizer')
+       RETURNING id, username, role, created_at`,
+      [username, hashPassword(password)]
+    );
+    return res.json({ account: rows[0] });
+  } catch (err) {
+    if (err.code === '23505') {
+      return res.status(409).json({ error: 'Cet identifiant existe déjà.' });
+    }
+    console.error('accounts create:', err.message);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.post('/accounts/:id/password', requireSuper, async (req, res) => {
+  const next = String(req.body.newPassword || '');
+  if (next.length < 6) {
+    return res.status(400).json({ error: 'Mot de passe : au moins 6 caractères.' });
+  }
+  try {
+    const { rows } = await pool.query(
+      'UPDATE users SET password_hash = $1 WHERE id = $2 RETURNING username',
+      [hashPassword(next), Number(req.params.id)]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Compte introuvable' });
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('accounts reset:', err.message);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.delete('/accounts/:id', requireSuper, async (req, res) => {
+  const id = Number(req.params.id);
+  if (id === req.user.id) {
+    return res.status(400).json({ error: 'Vous ne pouvez pas supprimer votre propre compte.' });
+  }
+  try {
+    const { rows } = await pool.query(
+      `DELETE FROM users WHERE id = $1 AND role <> 'super' RETURNING id`,
+      [id]
+    );
+    if (rows.length === 0) {
+      return res.status(404).json({ error: 'Compte introuvable ou protégé' });
+    }
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('accounts delete:', err.message);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
 
 // --- Créer des codes ---
 router.post('/codes', requireAdmin, async (req, res) => {
@@ -95,6 +210,7 @@ router.post('/codes', requireAdmin, async (req, res) => {
   const label = String(req.body.label || '').trim().slice(0, 120) || null;
   let expiresAt = req.body.expiresAt ? new Date(req.body.expiresAt) : null;
   if (expiresAt && isNaN(expiresAt.getTime())) expiresAt = null;
+  const tableId = req.body.tableId ? Number(req.body.tableId) : null;
 
   if (!ALLOWED_MAX.includes(maxTickets)) {
     return res
@@ -104,6 +220,31 @@ router.post('/codes', requireAdmin, async (req, res) => {
 
   const client = await pool.connect();
   try {
+    await client.query('BEGIN');
+
+    // Réservation de places si une table est choisie.
+    if (tableId) {
+      const { rows: tr } = await client.query(
+        `SELECT seats,
+                COALESCE((SELECT SUM(max_tickets) FROM codes WHERE table_id = $1), 0)::int AS reserved
+           FROM tables WHERE id = $1 FOR UPDATE`,
+        [tableId]
+      );
+      if (tr.length === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Table introuvable' });
+      }
+      const remaining = tr[0].seats - tr[0].reserved;
+      const need = quantity * maxTickets;
+      if (need > remaining) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({
+          error: `Pas assez de places à cette table : ${remaining} restante(s) pour ${need} demandée(s).`,
+          remaining,
+        });
+      }
+    }
+
     const created = [];
     for (let i = 0; i < quantity; i++) {
       // Réessaie en cas de collision improbable de code.
@@ -112,9 +253,9 @@ router.post('/codes', requireAdmin, async (req, res) => {
         const code = generateCode();
         try {
           const { rows } = await client.query(
-            `INSERT INTO codes (code, label, max_tickets, expires_at)
-             VALUES ($1, $2, $3, $4) RETURNING id, code`,
-            [code, label, maxTickets, expiresAt]
+            `INSERT INTO codes (code, label, max_tickets, expires_at, table_id)
+             VALUES ($1, $2, $3, $4, $5) RETURNING id, code`,
+            [code, label, maxTickets, expiresAt, tableId]
           );
           inserted = rows[0];
         } catch (e) {
@@ -123,8 +264,10 @@ router.post('/codes', requireAdmin, async (req, res) => {
       }
       if (inserted) created.push(inserted);
     }
+    await client.query('COMMIT');
     return res.json({ created });
   } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
     console.error('create codes:', err.message);
     return res.status(500).json({ error: 'Erreur serveur' });
   } finally {
@@ -137,11 +280,13 @@ router.get('/codes', requireAdmin, async (req, res) => {
   try {
     const { rows } = await pool.query(`
       SELECT c.id, c.code, c.label, c.max_tickets, c.used_count,
-             c.expires_at, c.active, c.created_at,
+             c.expires_at, c.active, c.created_at, c.table_id,
+             tb.name AS table_name,
              COUNT(t.id) FILTER (WHERE t.checked_in_at IS NOT NULL) AS checked_in
         FROM codes c
         LEFT JOIN tickets t ON t.code_id = c.id
-       GROUP BY c.id
+        LEFT JOIN tables tb ON tb.id = c.table_id
+       GROUP BY c.id, tb.name
        ORDER BY c.created_at DESC
     `);
     return res.json({ codes: rows });
@@ -169,6 +314,202 @@ router.get('/stats', requireAdmin, async (req, res) => {
   }
 });
 
+// --- Tables (plan de salle) ---
+router.get('/tables', requireAdmin, async (req, res) => {
+  try {
+    const { rows } = await pool.query(`
+      SELECT tb.id, tb.name, tb.seats,
+             (
+               COALESCE((SELECT SUM(max_tickets) FROM codes WHERE table_id = tb.id), 0)
+               + COALESCE((SELECT COUNT(*) FROM tickets t JOIN codes c2 ON c2.id = t.code_id
+                            WHERE t.table_id = tb.id AND c2.table_id IS NULL), 0)
+             )::int AS reserved,
+             (tb.seats - (
+               COALESCE((SELECT SUM(max_tickets) FROM codes WHERE table_id = tb.id), 0)
+               + COALESCE((SELECT COUNT(*) FROM tickets t JOIN codes c2 ON c2.id = t.code_id
+                            WHERE t.table_id = tb.id AND c2.table_id IS NULL), 0)
+             ))::int AS remaining
+        FROM tables tb
+       ORDER BY tb.name
+    `);
+    return res.json({ tables: rows });
+  } catch (err) {
+    console.error('tables list:', err.message);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.post('/tables', requireAdmin, async (req, res) => {
+  const name = String(req.body.name || '').trim().slice(0, 80);
+  const seats = Number(req.body.seats);
+  if (!name) return res.status(400).json({ error: 'Nom de table requis.' });
+  if (!Number.isInteger(seats) || seats < 1 || seats > 100) {
+    return res.status(400).json({ error: 'Nombre de places invalide (1 à 100).' });
+  }
+  try {
+    const { rows } = await pool.query(
+      `INSERT INTO tables (name, seats) VALUES ($1, $2) RETURNING id, name, seats`,
+      [name, seats]
+    );
+    return res.json({ table: rows[0] });
+  } catch (err) {
+    console.error('tables create:', err.message);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.post('/tables/:id', requireAdmin, async (req, res) => {
+  const id = Number(req.params.id);
+  const name = String(req.body.name || '').trim().slice(0, 80);
+  const seats = Number(req.body.seats);
+  if (!name) return res.status(400).json({ error: 'Nom de table requis.' });
+  if (!Number.isInteger(seats) || seats < 1 || seats > 100) {
+    return res.status(400).json({ error: 'Nombre de places invalide (1 à 100).' });
+  }
+  try {
+    const { rows: rr } = await pool.query(
+      `SELECT COALESCE(SUM(max_tickets), 0)::int AS reserved FROM codes WHERE table_id = $1`,
+      [id]
+    );
+    if (seats < rr[0].reserved) {
+      return res.status(409).json({
+        error: `Impossible : ${rr[0].reserved} place(s) déjà réservée(s) à cette table.`,
+      });
+    }
+    const { rows } = await pool.query(
+      `UPDATE tables SET name = $1, seats = $2 WHERE id = $3 RETURNING id, name, seats`,
+      [name, seats, id]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Table introuvable' });
+    return res.json({ table: rows[0] });
+  } catch (err) {
+    console.error('tables update:', err.message);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+router.delete('/tables/:id', requireAdmin, async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `DELETE FROM tables WHERE id = $1 RETURNING id`,
+      [Number(req.params.id)]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Introuvable' });
+    return res.json({ ok: true });
+  } catch (err) {
+    console.error('tables delete:', err.message);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+// Assigner (ou retirer avec tableId=null) une table à un code.
+router.post('/codes/:id/table', requireAdmin, async (req, res) => {
+  const codeId = Number(req.params.id);
+  const tableId = req.body.tableId ? Number(req.body.tableId) : null;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: cr } = await client.query(
+      `SELECT id, max_tickets FROM codes WHERE id = $1 FOR UPDATE`,
+      [codeId]
+    );
+    if (cr.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Code introuvable' });
+    }
+    if (tableId) {
+      // Passage en mode groupe : on retire les tables individuelles de ce code
+      // (le groupe prime), puis on vérifie la capacité restante de la table.
+      await client.query(`UPDATE tickets SET table_id = NULL WHERE code_id = $1`, [codeId]);
+      const { rows: tr } = await client.query(
+        `SELECT seats,
+                (
+                  COALESCE((SELECT SUM(max_tickets) FROM codes WHERE table_id = $1 AND id <> $2), 0)
+                  + COALESCE((SELECT COUNT(*) FROM tickets t JOIN codes c2 ON c2.id = t.code_id
+                               WHERE t.table_id = $1 AND c2.table_id IS NULL), 0)
+                )::int AS reserved
+           FROM tables WHERE id = $1 FOR UPDATE`,
+        [tableId, codeId]
+      );
+      if (tr.length === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Table introuvable' });
+      }
+      const remaining = tr[0].seats - tr[0].reserved;
+      if (cr[0].max_tickets > remaining) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({
+          error: `Pas assez de places : ${remaining} restante(s), ce code en demande ${cr[0].max_tickets}.`,
+        });
+      }
+    }
+    await client.query(`UPDATE codes SET table_id = $1 WHERE id = $2`, [tableId, codeId]);
+    await client.query('COMMIT');
+    return res.json({ ok: true, tableId });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('assign table:', err.message);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  } finally {
+    client.release();
+  }
+});
+
+// Assigner (ou retirer) une table à un BILLET individuel (variante).
+router.post('/tickets/:token/table', requireAdmin, async (req, res) => {
+  const token = req.params.token;
+  const tableId = req.body.tableId ? Number(req.body.tableId) : null;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: tk } = await client.query(
+      `SELECT t.id, t.code_id, c.table_id AS code_table_id
+         FROM tickets t JOIN codes c ON c.id = t.code_id
+        WHERE t.token = $1 FOR UPDATE OF t`,
+      [token]
+    );
+    if (tk.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Billet introuvable' });
+    }
+    if (tk[0].code_table_id) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({
+        error: 'Ce code est déjà placé à une table (mode groupe). Retire d’abord la table du groupe.',
+      });
+    }
+    if (tableId) {
+      const { rows: tr } = await client.query(
+        `SELECT seats,
+                (
+                  COALESCE((SELECT SUM(max_tickets) FROM codes WHERE table_id = $1), 0)
+                  + COALESCE((SELECT COUNT(*) FROM tickets t JOIN codes c2 ON c2.id = t.code_id
+                               WHERE t.table_id = $1 AND c2.table_id IS NULL AND t.id <> $2), 0)
+                )::int AS reserved
+           FROM tables WHERE id = $1 FOR UPDATE`,
+        [tableId, tk[0].id]
+      );
+      if (tr.length === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ error: 'Table introuvable' });
+      }
+      if (tr[0].seats - tr[0].reserved < 1) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({ error: 'Cette table est complète.' });
+      }
+    }
+    await client.query(`UPDATE tickets SET table_id = $1 WHERE id = $2`, [tableId, tk[0].id]);
+    await client.query('COMMIT');
+    return res.json({ ok: true, tableId });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('assign ticket table:', err.message);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  } finally {
+    client.release();
+  }
+});
+
 // --- Activer / désactiver un code ---
 router.post('/codes/:id/toggle', requireAdmin, async (req, res) => {
   try {
@@ -187,12 +528,26 @@ router.post('/codes/:id/toggle', requireAdmin, async (req, res) => {
 // --- Détail des billets d'un code ---
 router.get('/codes/:id/tickets', requireAdmin, async (req, res) => {
   try {
-    const { rows } = await pool.query(
-      `SELECT token, guest_name, seq, checked_in_at, created_at
-         FROM tickets WHERE code_id = $1 ORDER BY seq`,
-      [Number(req.params.id)]
+    const codeId = Number(req.params.id);
+    const { rows: cr } = await pool.query(
+      `SELECT c.table_id, tb.name AS table_name
+         FROM codes c LEFT JOIN tables tb ON tb.id = c.table_id
+        WHERE c.id = $1`,
+      [codeId]
     );
-    return res.json({ tickets: rows });
+    const { rows } = await pool.query(
+      `SELECT t.token, t.guest_name, t.seq, t.checked_in_at, t.created_at,
+              t.table_id, tt.name AS ticket_table_name
+         FROM tickets t
+         LEFT JOIN tables tt ON tt.id = t.table_id
+        WHERE t.code_id = $1 ORDER BY t.seq`,
+      [codeId]
+    );
+    return res.json({
+      tickets: rows,
+      codeTableId: cr.length ? cr[0].table_id : null,
+      codeTableName: cr.length ? cr[0].table_name : null,
+    });
   } catch (err) {
     console.error('code tickets:', err.message);
     return res.status(500).json({ error: 'Erreur serveur' });
