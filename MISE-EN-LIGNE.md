@@ -23,43 +23,29 @@ Tout ce qui suit utilise des offres **gratuites**. Compte ~30–45 min la premi�
 
 ## Étape 2 — Mettre le code sur GitHub
 
-1. Crée un compte sur **github.com** si besoin, puis un **nouveau dépôt privé** (ex. `billet-wedding`).
-2. Depuis le dossier du projet, envoie le code (le fichier `.env` reste privé, il est déjà ignoré) :
+Le dépôt Git est **déjà initialisé et committé** en local (le fichier `.env` avec tes secrets reste privé, il n'est pas inclus). Il ne reste qu'à l'envoyer sur GitHub :
+
+1. Crée un compte sur **github.com** si besoin, puis un **nouveau dépôt privé** (ex. `billet-wedding`), **sans** cocher « Add a README ».
+2. Depuis le dossier du projet, relie-le et pousse :
    ```bash
-   git init
-   git add .
-   git commit -m "Application billets de mariage"
-   git branch -M main
    git remote add origin https://github.com/TON-COMPTE/billet-wedding.git
    git push -u origin main
    ```
 
 ---
 
-## Étape 3 — Déployer l'application (Render)
+## Étape 3 — Déployer l'application (Render, en 1 clic)
 
-1. Va sur **render.com** → crée un compte → *New* → **Web Service**.
-2. Connecte ton GitHub et sélectionne le dépôt `billet-wedding`.
-3. Renseigne :
-   - **Build Command** : `npm install`
-   - **Start Command** : `npm start`
-4. **Environment Variables** (section *Environment*) — ajoute :
+Le projet contient un fichier **`render.yaml`** qui configure tout automatiquement.
 
-   | Clé | Valeur |
-   |-----|--------|
-   | `DATABASE_URL` | la chaîne Supabase de l'étape 1 |
-   | `DATABASE_SSL` | `true` |
-   | `ADMIN_PASSWORD` | un mot de passe **fort** (le tien) |
-   | `SESSION_SECRET` | une longue chaîne aléatoire* |
-   | `EVENT_NAME` | `Syntyche & Ivan` |
-   | `EVENT_DATE` | `Samedi 12 septembre 2026` |
-   | `NODE_ENV` | `production` |
+1. Va sur **render.com** → crée un compte → *New +* → **Blueprint**.
+2. Connecte ton GitHub et sélectionne le dépôt `billet-wedding`. Render lit `render.yaml` et prépare le service.
+3. Render te demande seulement **2 secrets** (le reste est configuré tout seul) :
+   - `DATABASE_URL` → la chaîne Supabase de l'étape 1
+   - `ADMIN_PASSWORD` → un mot de passe **fort** (le tien)
 
-   *Pour générer le secret, lance en local :
-   ```bash
-   node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
-   ```
-5. Clique **Create Web Service**. Après quelques minutes, Render te donne l'URL publique (ex. `https://billet-wedding.onrender.com`). Les tables se créent automatiquement.
+   *(Le `SESSION_SECRET` est généré automatiquement ; `NODE_ENV`, `DATABASE_SSL`, `EVENT_NAME`, `EVENT_DATE` sont préremplis.)*
+4. Clique **Apply / Create**. Après quelques minutes, Render te donne l'URL publique (ex. `https://billet-wedding.onrender.com`). Les tables se créent automatiquement au premier démarrage.
 
 ---
 
