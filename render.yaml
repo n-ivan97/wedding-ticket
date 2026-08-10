@@ -1,0 +1,29 @@
+# Déploiement "clé en main" sur Render (https://render.com)
+# Sur Render : New + → Blueprint → sélectionne ce dépôt. Render lit ce fichier,
+# crée le service web et te demande les 2 secrets (DATABASE_URL, ADMIN_PASSWORD).
+services:
+  - type: web
+    name: billet-wedding
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_SSL
+        value: "true"
+      # Généré automatiquement par Render (secret de session).
+      - key: SESSION_SECRET
+        generateValue: true
+      # Secrets à renseigner au déploiement (non stockés dans le dépôt).
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      # Valeurs INITIALES — ensuite modifiables dans l'espace organisateur.
+      - key: EVENT_NAME
+        value: Syntyche & Ivan
+      - key: EVENT_DATE
+        value: Samedi 12 septembre 2026

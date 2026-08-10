@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Billets — Notre Mariage</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div id="monogram" class="monogram-hero" aria-hidden="true" style="display:none"></div>
+      <div class="kicker">Vous êtes convié·e·s</div>
+      <h1 class="serif" id="eventName">Notre Mariage</h1>
+      <div class="sub" id="eventDate"></div>
+      <div class="ornament"><span>✦</span></div>
+    </header>
+
+    <!-- Étape 1 : code -->
+    <section class="card" id="stepCode">
+      <div class="eyebrow">Votre invitation</div>
+      <label for="code">Code d'invitation</label>
+      <input id="code" class="code-input" type="text" maxlength="10"
+             placeholder="XXXX-XXXX" autocomplete="off" spellcheck="false" />
+      <div class="hint">Ce code figure sur votre faire-part. Il vous permet de retirer un nombre limité de billets.</div>
+      <div id="codeMsg"></div>
+      <div class="row" style="margin-top:22px">
+        <button id="verifyBtn" class="grow">Continuer</button>
+      </div>
+    </section>
+
+    <!-- Étape 2 : noms -->
+    <section class="card hidden" id="stepNames">
+      <div class="eyebrow">Vos billets</div>
+      <div id="codeInfo" class="msg info"></div>
+      <label>Nom des invité·e·s</label>
+      <div class="hint" style="margin-bottom:14px">Un billet sera édité pour chaque nom saisi.</div>
+      <div id="names"></div>
+      <div class="row" style="margin-top:8px">
+        <button id="addName" class="ghost small" type="button">+ Ajouter un nom</button>
+      </div>
+      <div id="genMsg"></div>
+      <div class="row" style="margin-top:24px">
+        <button id="backBtn" class="ghost" type="button">← Retour</button>
+        <button id="genBtn" class="grow gold">Éditer mes billets</button>
+      </div>
+    </section>
+
+    <!-- Étape 3 : billets -->
+    <section class="hidden" id="stepTickets">
+      <div class="msg ok">Vos billets sont prêts. Téléchargez-les en PDF ou imprimez-les — le QR code sera scanné à l'entrée.</div>
+      <div class="row no-print" style="margin:10px 0 6px">
+        <button id="printAll" class="ghost small" type="button">Tout imprimer</button>
+        <button id="restart" class="ghost small" type="button">Nouveau code</button>
+      </div>
+      <div id="ticketList"></div>
+    </section>
+
+    <footer class="foot">
+      <a href="/admin" class="no-print">Espace organisateur</a>
+    </footer>
+  </div>
+
+  <!-- Wishlists défilantes (révélées après saisie du code) -->
+  <div id="wishbar" class="wishbar" style="display:none"></div>
+
+  <script src="/theme.js"></script>
+  <script src="/ticket.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

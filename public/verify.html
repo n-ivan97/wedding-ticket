@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vérification du billet</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="wrap">
+    <header class="hero">
+      <div class="kicker">Contrôle d'entrée</div>
+      <h1 class="serif">Vérification</h1>
+      <div class="ornament"><span>✦</span></div>
+    </header>
+
+    <section class="card" id="loginCard" style="display:none">
+      <div class="msg info">Connexion organisateur requise pour valider un billet.</div>
+      <label for="pw">Mot de passe organisateur</label>
+      <input id="pw" type="password" />
+      <div id="loginMsg"></div>
+      <div class="row" style="margin-top:14px">
+        <button id="loginBtn" class="grow">Se connecter</button>
+      </div>
+    </section>
+
+    <section id="result" class="card">
+      <div class="msg info">Chargement…</div>
+    </section>
+  </div>
+
+  <script src="/theme.js"></script>
+  <script>
+    const token = location.pathname.split('/').pop();
+    const $ = (id) => document.getElementById(id);
+
+    async function load() {
+      const r = await fetch('/api/admin/verify/' + encodeURIComponent(token));
+      if (r.status === 401) {
+        $('loginCard').style.display = 'block';
+        $('result').innerHTML = '';
+        return;
+      }
+      if (!r.ok) {
+        $('result').innerHTML = '<div class="msg err">Billet introuvable.</div>';
+        return;
+      }
+      $('loginCard').style.display = 'none';
+      const t = await r.json();
+      renderResult(t);
+    }
+
+    function renderResult(t) {
+      const checked = !!t.checked_in_at;
+      $('result').innerHTML = `
+        <div class="ticket ${checked ? 'checked' : ''}">
+          <div class="top"><span class="serif">${esc(t.guest_name)}</span></div>
+          <div class="body">
+            <div class="info">
+              <div class="meta">Billet n° ${t.seq}${t.label ? ' • ' + esc(t.label) : ''}</div>
+              <div style="margin-top:8px">
+                ${checked
+                  ? '<span class="badge warn">⚠️ Déjà validé</span><div class="meta">le ' + new Date(t.checked_in_at).toLocaleString('fr-FR') + '</div>'
+                  : '<span class="badge on">Valide — non utilisé</span>'}
+              </div>
+            </div>
+          </div>
+        </div>
+        ${checked ? '' : '<div class="row"><button id="checkinBtn" class="grow">✓ Valider l\\'entrée</button></div>'}
+        <div id="ciMsg"></div>`;
+      const btn = $('checkinBtn');
+      if (btn) btn.addEventListener('click', checkin);
+    }
+
+    async function checkin() {
+      $('checkinBtn').disabled = true;
+      const r = await fetch('/api/admin/verify/' + encodeURIComponent(token) + '/checkin', { method: 'POST' });
+      const d = await r.json();
+      if (r.ok) {
+        $('ciMsg').innerHTML = '<div class="msg ok">Entrée validée ✓</div>';
+        load();
+      } else if (d.alreadyCheckedIn) {
+        $('ciMsg').innerHTML = '<div class="msg err">Déjà validé le ' + new Date(d.checkedInAt).toLocaleString('fr-FR') + '.</div>';
+      } else {
+        $('ciMsg').innerHTML = '<div class="msg err">' + (d.error || 'Erreur') + '</div>';
+        $('checkinBtn').disabled = false;
+      }
+    }
+
+    $('loginBtn').addEventListener('click', async () => {
+      const r = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: $('pw').value }),
+      });
+      if (r.ok) load();
+      else $('loginMsg').innerHTML = '<div class="msg err">Mot de passe incorrect.</div>';
+    });
+    $('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('loginBtn').click(); });
+
+    function esc(s) {
+      return String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    load();
+  </script>
+</body>
+</html>

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mon billet</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="wrap">
+    <div id="content"><div class="msg info">Chargement du billet…</div></div>
+    <div class="row no-print" style="justify-content:center;margin-top:12px">
+      <button id="printBtn" class="ghost hidden" type="button">🖨️ Imprimer</button>
+    </div>
+    <footer class="foot no-print"><a href="/" style="color:var(--muted)">← Accueil</a></footer>
+  </div>
+  <script src="/theme.js"></script>
+  <script src="/ticket.js"></script>
+  <script>
+    (function () {
+      const token = location.pathname.split('/').pop();
+      fetch('/api/ticket/' + encodeURIComponent(token))
+        .then((r) => (r.ok ? r.json() : Promise.reject()))
+        .then((d) => {
+          const c = document.getElementById('content');
+          c.innerHTML = '';
+          c.appendChild(renderTicket(d));
+          const p = document.getElementById('printBtn');
+          p.classList.remove('hidden');
+          p.addEventListener('click', () => window.print());
+        })
+        .catch(() => {
+          document.getElementById('content').innerHTML =
+            '<div class="msg err">Billet introuvable.</div>';
+        });
+    })();
+  </script>
+</body>
+</html>
