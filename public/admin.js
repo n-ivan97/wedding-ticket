@@ -191,6 +191,7 @@
       const s = await r.json();
       $('setName').value = s.eventName || '';
       $('setDate').value = s.eventDate || '';
+      $('setVenue').value = s.eventVenue || '';
       if (s.colorPrimary) $('setPrimary').value = s.colorPrimary;
       if (s.colorSecondary) $('setSecondary').value = s.colorSecondary;
       $('wlGroomMsg').value = s.wishlistGroomMsg || '';
@@ -214,7 +215,7 @@
   async function saveSection(section, btn) {
     let body = {};
     if (section === 'event') {
-      body = { eventName: $('setName').value.trim(), eventDate: $('setDate').value.trim() };
+      body = { eventName: $('setName').value.trim(), eventDate: $('setDate').value.trim(), eventVenue: $('setVenue').value.trim() };
     } else if (section === 'appearance') {
       body = { colorPrimary: $('setPrimary').value, colorSecondary: $('setSecondary').value };
     } else if (section === 'wishlists') {

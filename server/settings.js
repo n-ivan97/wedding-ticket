@@ -5,6 +5,7 @@ const { pool } = require('./db');
 const DEFAULTS = {
   event_name: 'Notre Mariage',
   event_date: '',
+  event_venue: 'TAMDJA, Foyer St Albert Legrand',
   color_primary: '#e07a2d',
   color_secondary: '#b58f4f',
   watermark_url: '',
@@ -48,6 +49,7 @@ function toPublic(s) {
   return {
     eventName: s.event_name || 'Notre Mariage',
     eventDate: s.event_date || '',
+    eventVenue: s.event_venue || '',
     watermarkUrl: s.watermark_url || '',
     colorPrimary: s.color_primary || DEFAULTS.color_primary,
     colorSecondary: s.color_secondary || DEFAULTS.color_secondary,

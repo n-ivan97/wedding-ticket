@@ -3,6 +3,7 @@
   let maxRemaining = 0;
   let eventName = 'Notre Mariage';
   let eventDate = '';
+  let eventVenue = '';
   let watermarkUrl = '';
 
   const codeInput = $('code');
@@ -124,6 +125,7 @@
             seq: t.seq,
             eventName,
             eventDate,
+            eventVenue,
             watermarkUrl,
             codeLabel: data.label,
             tableName: data.tableName,
@@ -146,6 +148,7 @@
     if (!d) return;
     eventName = d.eventName || eventName;
     eventDate = d.eventDate || '';
+    eventVenue = d.eventVenue || '';
     watermarkUrl = d.watermarkUrl || '';
     $('eventName').textContent = eventName;
     $('eventDate').textContent = eventDate;

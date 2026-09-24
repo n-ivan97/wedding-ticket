@@ -36,10 +36,22 @@ async function qrPngBuffer(text) {
 /**
  * Génère un PDF billet (A6 paysage) et l'écrit dans le flux de réponse.
  */
+// Dessine une petite épingle de localisation (📍) en vecteur : les polices
+// PDF standard ne contiennent pas d'emoji, on la trace donc à la main.
+function drawPin(doc, x, y, color) {
+  doc.save();
+  doc.fillColor(color);
+  doc.circle(x + 4.5, y + 4.5, 4.5).fill();
+  doc.moveTo(x + 0.6, y + 6).lineTo(x + 8.4, y + 6).lineTo(x + 4.5, y + 13).fill();
+  doc.fillColor('#ffffff').circle(x + 4.5, y + 4.5, 1.7).fill();
+  doc.restore();
+}
+
 async function streamTicketPdf(res, { ticket, code, qrText, settings }) {
   const s = settings || {};
   const eventName = s.eventName || 'Notre Mariage';
   const eventDate = s.eventDate || '';
+  const eventVenue = s.eventVenue || '';
   const primary = s.colorPrimary || '#e07a2d';
   const secondary = s.colorSecondary || '#b58f4f';
 
@@ -96,7 +108,10 @@ async function streamTicketPdf(res, { ticket, code, qrText, settings }) {
   doc.font('Helvetica').fontSize(10).fill('#6b5c3a');
   if (eventDate) doc.text(eventDate, 24, 150);
   doc.text(`Billet n° ${ticket.seq}`, 24, 168);
-  doc.text(`Réf. ${ticket.token.slice(0, 8).toUpperCase()}`, 24, 186);
+  if (eventVenue) {
+    drawPin(doc, 24, 185, primary);
+    doc.fillColor('#6b5c3a').text(eventVenue, 40, 186, { width: 224 });
+  }
   let ty = 204;
   if (code && code.label) { doc.text(`Groupe : ${code.label}`, 24, ty); ty += 18; }
   if (code && code.tableName) {

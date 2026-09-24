@@ -213,6 +213,7 @@ router.get('/ticket/:token', async (req, res) => {
       checkedIn: !!t.checked_in_at,
       eventName: s.eventName,
       eventDate: s.eventDate,
+      eventVenue: s.eventVenue,
       watermarkUrl: s.watermarkUrl,
     });
   } catch (err) {
