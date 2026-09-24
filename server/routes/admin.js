@@ -19,6 +19,7 @@ router.get('/settings', requireAdmin, async (req, res) => {
       eventName: s.event_name,
       eventDate: s.event_date,
       eventVenue: s.event_venue,
+      eventTime: s.event_time,
       colorPrimary: s.color_primary,
       colorSecondary: s.color_secondary,
       watermarkUrl: s.watermark_url,
@@ -40,6 +41,7 @@ router.post('/settings', requireAdmin, async (req, res) => {
     if (b.eventName != null) update.event_name = String(b.eventName).slice(0, 120);
     if (b.eventDate != null) update.event_date = String(b.eventDate).slice(0, 120);
     if (b.eventVenue != null) update.event_venue = String(b.eventVenue).slice(0, 160);
+    if (b.eventTime != null) update.event_time = String(b.eventTime).slice(0, 40);
     const hex = (v) => (/^#[0-9a-fA-F]{6}$/.test(String(v)) ? String(v) : null);
     if (b.colorPrimary != null && hex(b.colorPrimary)) update.color_primary = hex(b.colorPrimary);
     if (b.colorSecondary != null && hex(b.colorSecondary)) update.color_secondary = hex(b.colorSecondary);

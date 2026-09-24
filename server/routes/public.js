@@ -214,6 +214,7 @@ router.get('/ticket/:token', async (req, res) => {
       eventName: s.eventName,
       eventDate: s.eventDate,
       eventVenue: s.eventVenue,
+      eventTime: s.eventTime,
       watermarkUrl: s.watermarkUrl,
     });
   } catch (err) {

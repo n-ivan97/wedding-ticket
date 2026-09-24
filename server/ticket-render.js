@@ -52,6 +52,7 @@ async function streamTicketPdf(res, { ticket, code, qrText, settings }) {
   const eventName = s.eventName || 'Notre Mariage';
   const eventDate = s.eventDate || '';
   const eventVenue = s.eventVenue || '';
+  const eventTime = s.eventTime || '';
   const primary = s.colorPrimary || '#e07a2d';
   const secondary = s.colorSecondary || '#b58f4f';
 
@@ -108,9 +109,10 @@ async function streamTicketPdf(res, { ticket, code, qrText, settings }) {
   doc.font('Helvetica').fontSize(10).fill('#6b5c3a');
   if (eventDate) doc.text(eventDate, 24, 150);
   doc.text(`Billet n° ${ticket.seq}`, 24, 168);
-  if (eventVenue) {
-    drawPin(doc, 24, 185, primary);
-    doc.fillColor('#6b5c3a').text(eventVenue, 40, 186, { width: 224 });
+  const venueLine = [eventVenue, eventTime].filter(Boolean).join('   ·   ');
+  if (venueLine) {
+    if (eventVenue) drawPin(doc, 24, 185, primary);
+    doc.fillColor('#6b5c3a').text(venueLine, eventVenue ? 40 : 24, 186, { width: eventVenue ? 224 : 240 });
   }
   let ty = 204;
   if (code && code.label) { doc.text(`Groupe : ${code.label}`, 24, ty); ty += 18; }

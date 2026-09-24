@@ -4,6 +4,7 @@
   let eventName = 'Notre Mariage';
   let eventDate = '';
   let eventVenue = '';
+  let eventTime = '';
   let watermarkUrl = '';
 
   const codeInput = $('code');
@@ -126,6 +127,7 @@
             eventName,
             eventDate,
             eventVenue,
+            eventTime,
             watermarkUrl,
             codeLabel: data.label,
             tableName: data.tableName,
@@ -149,6 +151,7 @@
     eventName = d.eventName || eventName;
     eventDate = d.eventDate || '';
     eventVenue = d.eventVenue || '';
+    eventTime = d.eventTime || '';
     watermarkUrl = d.watermarkUrl || '';
     $('eventName').textContent = eventName;
     $('eventDate').textContent = eventDate;
