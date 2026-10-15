@@ -325,12 +325,12 @@ router.get('/tables', requireAdmin, async (req, res) => {
       SELECT tb.id, tb.name, tb.seats,
              (
                COALESCE((SELECT SUM(max_tickets) FROM codes WHERE table_id = tb.id), 0)
-               + COALESCE((SELECT COUNT(*) FROM tickets t JOIN codes c2 ON c2.id = t.code_id
+               + COALESCE((SELECT SUM(CASE WHEN t.is_couple THEN 2 ELSE 1 END) FROM tickets t JOIN codes c2 ON c2.id = t.code_id
                             WHERE t.table_id = tb.id AND c2.table_id IS NULL), 0)
              )::int AS reserved,
              (tb.seats - (
                COALESCE((SELECT SUM(max_tickets) FROM codes WHERE table_id = tb.id), 0)
-               + COALESCE((SELECT COUNT(*) FROM tickets t JOIN codes c2 ON c2.id = t.code_id
+               + COALESCE((SELECT SUM(CASE WHEN t.is_couple THEN 2 ELSE 1 END) FROM tickets t JOIN codes c2 ON c2.id = t.code_id
                             WHERE t.table_id = tb.id AND c2.table_id IS NULL), 0)
              ))::int AS remaining
         FROM tables tb
@@ -429,7 +429,7 @@ router.post('/codes/:id/table', requireAdmin, async (req, res) => {
         `SELECT seats,
                 (
                   COALESCE((SELECT SUM(max_tickets) FROM codes WHERE table_id = $1 AND id <> $2), 0)
-                  + COALESCE((SELECT COUNT(*) FROM tickets t JOIN codes c2 ON c2.id = t.code_id
+                  + COALESCE((SELECT SUM(CASE WHEN t.is_couple THEN 2 ELSE 1 END) FROM tickets t JOIN codes c2 ON c2.id = t.code_id
                                WHERE t.table_id = $1 AND c2.table_id IS NULL), 0)
                 )::int AS reserved
            FROM tables WHERE id = $1 FOR UPDATE`,
@@ -467,7 +467,7 @@ router.post('/tickets/:token/table', requireAdmin, async (req, res) => {
   try {
     await client.query('BEGIN');
     const { rows: tk } = await client.query(
-      `SELECT t.id, t.code_id, c.table_id AS code_table_id
+      `SELECT t.id, t.code_id, t.is_couple, c.table_id AS code_table_id
          FROM tickets t JOIN codes c ON c.id = t.code_id
         WHERE t.token = $1 FOR UPDATE OF t`,
       [token]
@@ -487,7 +487,7 @@ router.post('/tickets/:token/table', requireAdmin, async (req, res) => {
         `SELECT seats,
                 (
                   COALESCE((SELECT SUM(max_tickets) FROM codes WHERE table_id = $1), 0)
-                  + COALESCE((SELECT COUNT(*) FROM tickets t JOIN codes c2 ON c2.id = t.code_id
+                  + COALESCE((SELECT SUM(CASE WHEN t.is_couple THEN 2 ELSE 1 END) FROM tickets t JOIN codes c2 ON c2.id = t.code_id
                                WHERE t.table_id = $1 AND c2.table_id IS NULL AND t.id <> $2), 0)
                 )::int AS reserved
            FROM tables WHERE id = $1 FOR UPDATE`,
@@ -497,7 +497,7 @@ router.post('/tickets/:token/table', requireAdmin, async (req, res) => {
         await client.query('ROLLBACK');
         return res.status(404).json({ error: 'Table introuvable' });
       }
-      if (tr[0].seats - tr[0].reserved < 1) {
+      if (tr[0].seats - tr[0].reserved < (tk[0].is_couple ? 2 : 1)) {
         await client.query('ROLLBACK');
         return res.status(409).json({ error: 'Cette table est complète.' });
       }
@@ -541,7 +541,7 @@ router.get('/codes/:id/tickets', requireAdmin, async (req, res) => {
     );
     const { rows } = await pool.query(
       `SELECT t.token, t.guest_name, t.seq, t.checked_in_at, t.created_at,
-              t.table_id, tt.name AS ticket_table_name
+              t.table_id, t.is_couple, tt.name AS ticket_table_name
          FROM tickets t
          LEFT JOIN tables tt ON tt.id = t.table_id
         WHERE t.code_id = $1 ORDER BY t.seq`,
@@ -627,6 +627,86 @@ router.post('/tickets/:token/presence', requireAdmin, async (req, res) => {
   }
 });
 
+// --- Marquer / annuler "couple" sur un billet (un couple = 2 places) ---
+router.post('/tickets/:token/couple', requireAdmin, async (req, res) => {
+  const makeCouple = !!req.body.isCouple;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: tk } = await client.query(
+      `SELECT t.id, t.code_id, t.is_couple, t.table_id,
+              c.table_id AS code_table_id, c.max_tickets
+         FROM tickets t JOIN codes c ON c.id = t.code_id
+        WHERE t.token = $1 FOR UPDATE OF t`,
+      [req.params.token]
+    );
+    if (tk.length === 0) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ error: 'Billet introuvable' });
+    }
+    const t = tk[0];
+    if (!!t.is_couple === makeCouple) {
+      await client.query('ROLLBACK');
+      return res.json({ ok: true, isCouple: makeCouple });
+    }
+
+    if (makeCouple) {
+      // Quota du code : used_count (en poids) ne doit pas dépasser max_tickets.
+      const { rows: q } = await client.query(
+        `SELECT COALESCE(SUM(CASE WHEN is_couple THEN 2 ELSE 1 END),0)::int AS used
+           FROM tickets WHERE code_id = $1`,
+        [t.code_id]
+      );
+      if (q[0].used + 1 > t.max_tickets) {
+        await client.query('ROLLBACK');
+        return res.status(409).json({
+          error: `Quota du code atteint : passer ce billet en couple dépasserait ${t.max_tickets} place(s).`,
+        });
+      }
+      // Si le billet est placé individuellement à une table, vérifier +1 place.
+      if (!t.code_table_id && t.table_id) {
+        const { rows: tr } = await client.query(
+          `SELECT seats,
+                  (
+                    COALESCE((SELECT SUM(max_tickets) FROM codes WHERE table_id = $1), 0)
+                    + COALESCE((SELECT SUM(CASE WHEN t.is_couple THEN 2 ELSE 1 END)
+                                  FROM tickets t JOIN codes c2 ON c2.id = t.code_id
+                                 WHERE t.table_id = $1 AND c2.table_id IS NULL), 0)
+                  )::int AS reserved
+             FROM tables WHERE id = $1 FOR UPDATE`,
+          [t.table_id]
+        );
+        if (tr.length && tr[0].seats - tr[0].reserved < 1) {
+          await client.query('ROLLBACK');
+          return res.status(409).json({
+            error: 'La table de ce billet est pleine : impossible de le passer en couple (2 places).',
+          });
+        }
+      }
+    }
+
+    await client.query(`UPDATE tickets SET is_couple = $2 WHERE id = $1`, [t.id, makeCouple]);
+    await client.query(
+      `UPDATE codes c SET used_count = sub.cnt,
+         active = CASE
+           WHEN sub.cnt < c.max_tickets AND (c.expires_at IS NULL OR c.expires_at > NOW())
+           THEN TRUE ELSE c.active END
+       FROM (SELECT COALESCE(SUM(CASE WHEN is_couple THEN 2 ELSE 1 END),0)::int AS cnt
+               FROM tickets WHERE code_id = $1) sub
+      WHERE c.id = $1`,
+      [t.code_id]
+    );
+    await client.query('COMMIT');
+    return res.json({ ok: true, isCouple: makeCouple });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    console.error('couple toggle:', err.message);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  } finally {
+    client.release();
+  }
+});
+
 // --- Supprimer un billet (libère une place sur le code) ---
 router.delete('/tickets/:token', requireAdmin, async (req, res) => {
   const client = await pool.connect();
@@ -649,7 +729,7 @@ router.delete('/tickets/:token', requireAdmin, async (req, res) => {
                 WHEN sub.cnt < c.max_tickets
                      AND (c.expires_at IS NULL OR c.expires_at > NOW())
                 THEN TRUE ELSE c.active END
-         FROM (SELECT COUNT(*)::int AS cnt FROM tickets WHERE code_id = $1) sub
+         FROM (SELECT COALESCE(SUM(CASE WHEN is_couple THEN 2 ELSE 1 END),0)::int AS cnt FROM tickets WHERE code_id = $1) sub
         WHERE c.id = $1`,
       [codeId]
     );

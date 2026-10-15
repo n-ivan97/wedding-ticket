@@ -1,5 +1,5 @@
 // Rendu partagé d'un billet (utilisé côté invité et sur la page /t/:token).
-function renderTicket({ token, guestName, seq, eventName, eventDate, eventVenue, eventTime, codeLabel, tableName, checkedIn, watermarkUrl }) {
+function renderTicket({ token, guestName, seq, isCouple, eventName, eventDate, eventVenue, eventTime, codeLabel, tableName, checkedIn, watermarkUrl }) {
   const el = document.createElement('div');
   el.className = 'ticket' + (checkedIn ? ' checked' : '');
   const ref = token.slice(0, 8).toUpperCase();
@@ -21,17 +21,13 @@ function renderTicket({ token, guestName, seq, eventName, eventDate, eventVenue,
         <div class="eyebrow">Admis·e</div>
         <div class="name">${escapeHtml(guestName)}</div>
         <div class="meta">
-          ${eventDate ? escapeHtml(eventDate) + ' &nbsp;·&nbsp; ' : ''}Billet n° ${seq}<br/>
+          ${eventDate ? escapeHtml(eventDate) + ' &nbsp;·&nbsp; ' : ''}Billet n° ${seq}${isCouple ? ' &nbsp;·&nbsp; <b>Couple</b>' : ''}<br/>
           ${eventVenue ? '📍 ' + escapeHtml(eventVenue) : ''}${eventVenue && eventTime ? ' &nbsp;·&nbsp; ' : ''}${eventTime ? '🕗 ' + escapeHtml(eventTime) : ''}
           ${tableName ? '<br/><span class="table-tag">🍽️ Table : ' + escapeHtml(tableName) + '</span>' : ''}
           ${checkedIn ? '<br/><span class="badge on" style="margin-top:6px">✓ Entrée validée</span>' : ''}
         </div>
       </div>
       <img class="qr" alt="QR code" src="/api/ticket/${encodeURIComponent(token)}/qr.png" />
-    </div>
-    <div class="actions no-print">
-      <a class="btn gold small" href="/api/ticket/${encodeURIComponent(token)}/pdf">Télécharger le PDF</a>
-      <a class="btn ghost small" href="/t/${encodeURIComponent(token)}" target="_blank">Voir / imprimer</a>
     </div>`;
   return el;
 }

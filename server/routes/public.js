@@ -95,14 +95,26 @@ router.post('/verify-code', codeLimiter, async (req, res) => {
 // --- Générer des billets ---
 router.post('/generate', codeLimiter, async (req, res) => {
   const code = normalizeCode(req.body.code);
-  let names = Array.isArray(req.body.names) ? req.body.names : [];
-  names = names
-    .map((n) => String(n || '').trim().slice(0, 80))
-    .filter((n) => n.length > 0);
+  // Entrées : soit entries [{name, isCouple}], soit names [] (compat).
+  let entries = [];
+  if (Array.isArray(req.body.entries)) {
+    entries = req.body.entries.map((e) => ({
+      name: String((e && e.name) || '').trim().slice(0, 120),
+      isCouple: !!(e && e.isCouple),
+    }));
+  } else if (Array.isArray(req.body.names)) {
+    entries = req.body.names.map((n) => ({
+      name: String(n || '').trim().slice(0, 120),
+      isCouple: false,
+    }));
+  }
+  entries = entries.filter((e) => e.name.length > 0);
 
   if (!code) return res.status(400).json({ error: 'Code requis' });
-  if (names.length === 0)
+  if (entries.length === 0)
     return res.status(400).json({ error: 'Indique au moins un nom' });
+  // Un couple pèse 2 places (quota du code et table).
+  const totalWeight = entries.reduce((sum, e) => sum + (e.isCouple ? 2 : 1), 0);
 
   const client = await pool.connect();
   try {
@@ -139,38 +151,42 @@ router.post('/generate', codeLimiter, async (req, res) => {
         .status(409)
         .json({ error: 'Ce code a déjà généré tous ses billets.' });
     }
-    if (names.length > remaining) {
+    if (totalWeight > remaining) {
       await client.query('ROLLBACK');
       return res.status(409).json({
-        error: `Il ne reste que ${remaining} billet(s) sur ce code.`,
+        error: `Il ne reste que ${remaining} place(s) sur ce code (un couple compte pour 2).`,
         remaining,
       });
     }
 
+    const { rows: mx } = await client.query(
+      `SELECT COALESCE(MAX(seq), 0)::int AS m FROM tickets WHERE code_id = $1`,
+      [c.id]
+    );
     const created = [];
-    let seq = c.used_count;
-    for (const name of names) {
+    let seq = mx[0].m;
+    for (const e of entries) {
       seq += 1;
       const token = generateToken();
       await client.query(
-        `INSERT INTO tickets (token, code_id, guest_name, seq)
-         VALUES ($1, $2, $3, $4)`,
-        [token, c.id, name, seq]
+        `INSERT INTO tickets (token, code_id, guest_name, seq, is_couple)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [token, c.id, e.name, seq, e.isCouple]
       );
-      created.push({ token, guest_name: name, seq });
+      created.push({ token, guest_name: e.name, seq, is_couple: e.isCouple });
     }
 
     await client.query(
       `UPDATE codes SET used_count = used_count + $1,
          active = CASE WHEN used_count + $1 >= max_tickets THEN FALSE ELSE active END
        WHERE id = $2`,
-      [names.length, c.id]
+      [totalWeight, c.id]
     );
 
     await client.query('COMMIT');
     return res.json({
       tickets: created,
-      remaining: remaining - names.length,
+      remaining: remaining - totalWeight,
       label: c.label,
       tableName: c.table_name || '',
     });
@@ -186,7 +202,7 @@ router.post('/generate', codeLimiter, async (req, res) => {
 // --- Charger un billet par jeton ---
 async function fetchTicket(token) {
   const { rows } = await pool.query(
-    `SELECT t.id, t.token, t.guest_name, t.seq, t.checked_in_at,
+    `SELECT t.id, t.token, t.guest_name, t.seq, t.checked_in_at, t.is_couple,
             c.label AS code_label, c.code AS code,
             COALESCE(tt.name, ct.name) AS table_name
        FROM tickets t
@@ -211,6 +227,7 @@ router.get('/ticket/:token', async (req, res) => {
       codeLabel: t.code_label,
       tableName: t.table_name || '',
       checkedIn: !!t.checked_in_at,
+      isCouple: !!t.is_couple,
       eventName: s.eventName,
       eventDate: s.eventDate,
       eventVenue: s.eventVenue,

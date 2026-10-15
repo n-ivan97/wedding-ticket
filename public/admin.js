@@ -524,13 +524,15 @@
               ? `<span class="hint" style="margin:0">↳ ${esc(codeTableName)}</span>`
               : `<select class="ticket-table mini-select" data-token="${esc(t.token)}"></select>`;
             return `<tr class="pres-row">
-              <td><span class="dot ${here ? 'here' : 'away'}"></span>${esc(t.guest_name)}</td>
+              <td><span class="dot ${here ? 'here' : 'away'}"></span>${esc(t.guest_name)}${t.is_couple ? ' <span class="badge cpl">👫 Couple</span>' : ''}</td>
               <td>${t.seq}</td>
               <td>${tableCell}</td>
               <td>${here
                 ? '<span class="badge on">Présent·e</span>'
                 : '<span class="badge off">Attendu·e</span>'}</td>
               <td style="white-space:nowrap">
+                <a class="small ghost mini" href="/api/ticket/${esc(t.token)}/pdf" target="_blank">PDF</a>
+                <button class="small ghost mini" data-couple="${esc(t.token)}" data-makecouple="${t.is_couple ? '0' : '1'}">${t.is_couple ? 'Retirer couple' : 'Couple'}</button>
                 <button class="small ghost mini" data-pres="${esc(t.token)}" data-present="${here ? '0' : '1'}">
                   ${here ? 'Marquer absent·e' : 'Marquer présent·e'}</button>
                 <button class="small danger mini" data-delticket="${esc(t.token)}" data-name="${esc(t.guest_name)}">Supprimer</button>
@@ -606,6 +608,23 @@
         b.addEventListener('click', async () => {
           if (!confirm(`Supprimer le billet de ${b.dataset.name} ?`)) return;
           await api('/tickets/' + encodeURIComponent(b.dataset.delticket), { method: 'DELETE' });
+          loadCodeDetail(id, code, label);
+          loadCodes();
+          loadStats();
+          loadTables();
+        })
+      );
+
+      box.querySelectorAll('[data-couple]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          const r = await api('/tickets/' + encodeURIComponent(b.dataset.couple) + '/couple', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ isCouple: b.dataset.makecouple === '1' }),
+          });
+          const d = await r.json();
+          if (!r.ok) return flash(d.error || 'Erreur', 'err');
+          flash('Billet mis à jour ✓', 'ok');
           loadCodeDetail(id, code, label);
           loadCodes();
           loadStats();

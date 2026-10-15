@@ -203,6 +203,11 @@ async function initSchema() {
        REFERENCES tables(id) ON DELETE SET NULL;`
   );
 
+  // Un billet "couple" compte pour 2 (quota du code + places à table).
+  await pool.query(
+    `ALTER TABLE tickets ADD COLUMN IF NOT EXISTS is_couple BOOLEAN NOT NULL DEFAULT FALSE;`
+  );
+
   // Réglages de l'événement (modifiables depuis l'espace organisateur).
   await pool.query(`
     CREATE TABLE IF NOT EXISTS settings (

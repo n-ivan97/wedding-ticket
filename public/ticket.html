@@ -10,6 +10,7 @@
   <div class="wrap">
     <div id="content"><div class="msg info">Chargement du billet…</div></div>
     <div class="row no-print" style="justify-content:center;margin-top:12px">
+      <a id="dlBtn" class="btn gold small hidden" href="#">⤓ Télécharger le PDF</a>
       <button id="printBtn" class="ghost hidden" type="button">🖨️ Imprimer</button>
     </div>
     <footer class="foot no-print"><a href="/" style="color:var(--muted)">← Accueil</a></footer>
@@ -25,6 +26,9 @@
           const c = document.getElementById('content');
           c.innerHTML = '';
           c.appendChild(renderTicket(d));
+          const dl = document.getElementById('dlBtn');
+          dl.href = '/api/ticket/' + encodeURIComponent(token) + '/pdf';
+          dl.classList.remove('hidden');
           const p = document.getElementById('printBtn');
           p.classList.remove('hidden');
           p.addEventListener('click', () => window.print());

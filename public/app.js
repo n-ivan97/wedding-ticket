@@ -14,12 +14,30 @@
     el.innerHTML = text ? `<div class="msg ${kind}">${text}</div>` : '';
   }
 
-  function addNameLine(value = '') {
+  function addNameLine() {
     const line = document.createElement('div');
     line.className = 'name-line';
     line.innerHTML = `
-      <input type="text" maxlength="80" placeholder="Prénom Nom" value="${value.replace(/"/g, '&quot;')}" />
+      <div class="name-fields">
+        <input type="text" class="n1" maxlength="80" placeholder="Prénom Nom" />
+        <input type="text" class="n2" maxlength="80" placeholder="Madame (prénom nom)" style="display:none" />
+      </div>
+      <label class="cpl-tog"><input type="checkbox" class="cpl" /> 👫 Couple</label>
       <button type="button" class="del small" title="Retirer">✕</button>`;
+    const n1 = line.querySelector('.n1');
+    const n2 = line.querySelector('.n2');
+    const cpl = line.querySelector('.cpl');
+    cpl.addEventListener('change', () => {
+      if (cpl.checked && weightExcluding(line) + 2 > maxRemaining) {
+        cpl.checked = false;
+        setMsg($('genMsg'), `Pas assez de places pour un couple (max ${maxRemaining}).`, 'err');
+        return;
+      }
+      setMsg($('genMsg'), '', '');
+      n2.style.display = cpl.checked ? '' : 'none';
+      n1.placeholder = cpl.checked ? 'Monsieur (prénom)' : 'Prénom Nom';
+      enforceLimit();
+    });
     line.querySelector('.del').addEventListener('click', () => {
       line.remove();
       enforceLimit();
@@ -28,16 +46,25 @@
     enforceLimit();
   }
 
-  function nameInputs() {
-    return Array.from(namesBox.querySelectorAll('input'));
+  function nameLines() {
+    return Array.from(namesBox.querySelectorAll('.name-line'));
+  }
+  function lineWeight(line) {
+    return line.querySelector('.cpl').checked ? 2 : 1;
+  }
+  function weightExcluding(exclude) {
+    return nameLines().reduce((sum, l) => sum + (l === exclude ? 0 : lineWeight(l)), 0);
+  }
+  function totalWeight() {
+    return nameLines().reduce((sum, l) => sum + lineWeight(l), 0);
   }
 
   function enforceLimit() {
-    const count = nameInputs().length;
-    $('addName').disabled = count >= maxRemaining;
+    const w = totalWeight();
+    $('addName').disabled = w >= maxRemaining;
     $('addName').textContent =
-      count >= maxRemaining
-        ? `Maximum atteint (${maxRemaining})`
+      w >= maxRemaining
+        ? `Maximum atteint (${maxRemaining} place(s))`
         : '+ Ajouter un nom';
   }
 
@@ -98,8 +125,18 @@
   $('genBtn').addEventListener('click', generate);
 
   async function generate() {
-    const names = nameInputs().map((i) => i.value.trim()).filter(Boolean);
-    if (names.length === 0)
+    const entries = nameLines().map((l) => {
+      const cpl = l.querySelector('.cpl').checked;
+      const v1 = l.querySelector('.n1').value.trim();
+      const v2 = l.querySelector('.n2').value.trim();
+      if (cpl) {
+        if (!v1 && !v2) return null;
+        return { name: 'M. ' + v1 + ' & Mme ' + v2, isCouple: true };
+      }
+      if (!v1) return null;
+      return { name: v1, isCouple: false };
+    }).filter(Boolean);
+    if (entries.length === 0)
       return setMsg($('genMsg'), 'Indiquez au moins un nom.', 'err');
     const code = codeInput.value.trim();
     $('genBtn').disabled = true;
@@ -108,7 +145,7 @@
       const r = await fetch('/api/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code, names }),
+        body: JSON.stringify({ code, entries }),
       });
       const data = await r.json();
       if (!r.ok) {
@@ -118,12 +155,15 @@
       }
       const list = $('ticketList');
       list.innerHTML = '';
-      data.tickets.forEach((t) =>
-        list.appendChild(
+      data.tickets.forEach((t) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'ticket-wrap';
+        wrap.appendChild(
           renderTicket({
             token: t.token,
             guestName: t.guest_name,
             seq: t.seq,
+            isCouple: t.is_couple,
             eventName,
             eventDate,
             eventVenue,
@@ -133,8 +173,15 @@
             tableName: data.tableName,
             checkedIn: false,
           })
-        )
-      );
+        );
+        const bar = document.createElement('div');
+        bar.className = 'dl-bar no-print';
+        bar.innerHTML =
+          `<a class="btn gold small" href="/api/ticket/${encodeURIComponent(t.token)}/pdf">⤓ Télécharger le PDF</a>` +
+          `<a class="btn ghost small" href="/t/${encodeURIComponent(t.token)}" target="_blank">Voir / imprimer</a>`;
+        wrap.appendChild(bar);
+        list.appendChild(wrap);
+      });
       $('stepNames').classList.add('hidden');
       $('stepTickets').classList.remove('hidden');
       window.scrollTo({ top: 0, behavior: 'smooth' });
