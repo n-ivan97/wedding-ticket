@@ -19,7 +19,7 @@ function renderTicket({ token, guestName, seq, isCouple, eventName, eventDate, e
     <div class="body">
       <div class="info">
         <div class="eyebrow">Admis·e</div>
-        <div class="name">${escapeHtml(guestName)}</div>
+        <div class="name${guestName ? '' : ' blank'}">${guestName ? escapeHtml(guestName) : '&nbsp;'}</div>
         <div class="meta">
           ${eventDate ? escapeHtml(eventDate) + ' &nbsp;·&nbsp; ' : ''}Billet n° ${seq}${isCouple ? ' &nbsp;·&nbsp; <b>Couple</b>' : ''}<br/>
           ${eventVenue ? '📍 ' + escapeHtml(eventVenue) : ''}${eventVenue && eventTime ? ' &nbsp;·&nbsp; ' : ''}${eventTime ? '🕗 ' + escapeHtml(eventTime) : ''}

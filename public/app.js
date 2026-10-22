@@ -22,11 +22,27 @@
         <input type="text" class="n1" maxlength="80" placeholder="Prénom Nom" />
         <input type="text" class="n2" maxlength="80" placeholder="Madame (prénom nom)" style="display:none" />
       </div>
-      <label class="cpl-tog"><input type="checkbox" class="cpl" /> 👫 Couple</label>
+      <div class="tog-col">
+        <label class="cpl-tog"><input type="checkbox" class="cpl" /> 👫 Couple</label>
+        <label class="cpl-tog" title="Le nom sera laissé vide sur le billet pour être écrit au stylo"><input type="checkbox" class="blank" /> ✍️ Nom au stylo</label>
+      </div>
       <button type="button" class="del small" title="Retirer">✕</button>`;
     const n1 = line.querySelector('.n1');
     const n2 = line.querySelector('.n2');
     const cpl = line.querySelector('.cpl');
+    const blank = line.querySelector('.blank');
+    const fields = line.querySelector('.name-fields');
+    const hint = document.createElement('div');
+    hint.className = 'blank-hint';
+    hint.textContent = 'Nom laissé vide sur le billet (à écrire au stylo)';
+    hint.style.display = 'none';
+    fields.appendChild(hint);
+    blank.addEventListener('change', () => {
+      const on = blank.checked;
+      n1.style.display = on ? 'none' : '';
+      n2.style.display = on || !cpl.checked ? 'none' : '';
+      hint.style.display = on ? '' : 'none';
+    });
     cpl.addEventListener('change', () => {
       if (cpl.checked && weightExcluding(line) + 2 > maxRemaining) {
         cpl.checked = false;
@@ -34,7 +50,7 @@
         return;
       }
       setMsg($('genMsg'), '', '');
-      n2.style.display = cpl.checked ? '' : 'none';
+      n2.style.display = cpl.checked && !blank.checked ? '' : 'none';
       n1.placeholder = cpl.checked ? 'Monsieur (prénom)' : 'Prénom Nom';
       enforceLimit();
     });
@@ -127,6 +143,8 @@
   async function generate() {
     const entries = nameLines().map((l) => {
       const cpl = l.querySelector('.cpl').checked;
+      // Nom au stylo : aucun nom ni titre (M./Mme), le billet garde le reste.
+      if (l.querySelector('.blank').checked) return { name: '', isCouple: cpl, blank: true };
       const v1 = l.querySelector('.n1').value.trim();
       const v2 = l.querySelector('.n2').value.trim();
       if (cpl) {

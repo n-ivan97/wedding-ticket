@@ -524,7 +524,7 @@
               ? `<span class="hint" style="margin:0">↳ ${esc(codeTableName)}</span>`
               : `<select class="ticket-table mini-select" data-token="${esc(t.token)}"></select>`;
             return `<tr class="pres-row">
-              <td><span class="dot ${here ? 'here' : 'away'}"></span>${esc(t.guest_name)}${t.is_couple ? ' <span class="badge cpl">👫 Couple</span>' : ''}</td>
+              <td><span class="dot ${here ? 'here' : 'away'}"></span>${t.guest_name ? esc(t.guest_name) : '<i style="color:var(--muted)">✍️ Nom au stylo</i>'}${t.is_couple ? ' <span class="badge cpl">👫 Couple</span>' : ''}</td>
               <td>${t.seq}</td>
               <td>${tableCell}</td>
               <td>${here
@@ -535,7 +535,7 @@
                 <button class="small ghost mini" data-couple="${esc(t.token)}" data-makecouple="${t.is_couple ? '0' : '1'}">${t.is_couple ? 'Retirer couple' : 'Couple'}</button>
                 <button class="small ghost mini" data-pres="${esc(t.token)}" data-present="${here ? '0' : '1'}">
                   ${here ? 'Marquer absent·e' : 'Marquer présent·e'}</button>
-                <button class="small danger mini" data-delticket="${esc(t.token)}" data-name="${esc(t.guest_name)}">Supprimer</button>
+                <button class="small danger mini" data-delticket="${esc(t.token)}" data-name="${esc(t.guest_name || 'n° ' + t.seq)}">Supprimer</button>
               </td></tr>`;
           }).join('')}
           </tbody></table></div>`

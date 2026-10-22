@@ -419,3 +419,6 @@ footer.foot a:hover { color: var(--orange); border-color: var(--orange); }
 .ticket-wrap { margin: 0 0 26px; }
 .dl-bar { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; margin-top: 10px; }
 .badge.cpl { background: #efe3d0; color: #8a6d3b; }
+.name-line .tog-col { display: flex; flex-direction: column; gap: 6px; }
+.blank-hint { font-size: 13px; color: var(--muted); font-style: italic; padding: 12px 4px; }
+.ticket .info .name.blank { min-height: 66px; }

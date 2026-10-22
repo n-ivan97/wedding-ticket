@@ -129,7 +129,8 @@ async function streamTicketPdf(res, { ticket, code, qrText, settings }) {
 
   const nameSize = (ticket.guest_name || '').length > 22 ? 20 : 27;
   doc.font(DISPLAY).fontSize(nameSize).fill('#1f1a10');
-  doc.text(ticket.guest_name, 24, 100, { width: 240 });
+  // Nom vide = billet à compléter au stylo : on laisse la zone libre.
+  if (ticket.guest_name) doc.text(ticket.guest_name, 24, 100, { width: 240 });
 
   doc.font(SANS).fontSize(10).fill('#6b5c3a');
   if (eventDate) doc.text(eventDate, 24, 150);

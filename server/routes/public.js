@@ -101,6 +101,7 @@ router.post('/generate', codeLimiter, async (req, res) => {
     entries = req.body.entries.map((e) => ({
       name: String((e && e.name) || '').trim().slice(0, 120),
       isCouple: !!(e && e.isCouple),
+      blank: !!(e && e.blank),
     }));
   } else if (Array.isArray(req.body.names)) {
     entries = req.body.names.map((n) => ({
@@ -108,7 +109,10 @@ router.post('/generate', codeLimiter, async (req, res) => {
       isCouple: false,
     }));
   }
-  entries = entries.filter((e) => e.name.length > 0);
+  // Billet « nom au stylo » : nom volontairement vide, à écrire à la main.
+  entries = entries
+    .map((e) => (e.blank ? { ...e, name: '' } : e))
+    .filter((e) => e.blank || e.name.length > 0);
 
   if (!code) return res.status(400).json({ error: 'Code requis' });
   if (entries.length === 0)
