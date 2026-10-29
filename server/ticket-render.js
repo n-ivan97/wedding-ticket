@@ -57,6 +57,40 @@ function drawClock(doc, x, y, color) {
   doc.restore();
 }
 
+// Nettoie un morceau de nom de fichier (caractères interdits sous Windows, espaces multiples).
+function cleanPart(v) {
+  return String(v || '')
+    .replace(/[\\/:*?"<>|\x00-\x1f]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80);
+}
+
+/**
+ * Nom du PDF téléchargé :
+ *  - single         : <nom>_<table>.pdf
+ *  - couple         : <nom de la femme>_<table>.pdf
+ *  - nom au stylo   : <affinité (étiquette du code)>_<table>.pdf
+ */
+function ticketFileName(ticket, code) {
+  const name = String(ticket.guest_name || '').trim();
+  let first = '';
+  if (!name) {
+    first = (code && code.label) || '';
+  } else if (ticket.is_couple) {
+    // Format enregistré : "M. <monsieur> & Mme <madame>"
+    const m = name.match(/&\s*Mme\s*(.*)$/);
+    const wife = m ? m[1].trim() : '';
+    const husband = name.replace(/&\s*Mme.*$/, '').replace(/^M\.\s*/, '').trim();
+    first = wife || husband || name;
+  } else {
+    first = name;
+  }
+  first = cleanPart(first) || `billet-${ticket.seq}`;
+  const table = cleanPart(code && code.tableName) || 'sans-table';
+  return `${first}_${table}.pdf`;
+}
+
 async function streamTicketPdf(res, { ticket, code, qrText, settings }) {
   const s = settings || {};
   const eventName = s.eventName || 'Notre Mariage';
@@ -68,9 +102,11 @@ async function streamTicketPdf(res, { ticket, code, qrText, settings }) {
 
   const doc = new PDFDocument({ size: [420, 300], margin: 0 });
   res.setHeader('Content-Type', 'application/pdf');
+  const fname = ticketFileName(ticket, code);
+  const asciiName = fname.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\x20-\x7e]/g, '');
   res.setHeader(
     'Content-Disposition',
-    `attachment; filename="billet-${ticket.token.slice(0, 8)}.pdf"`
+    `attachment; filename="${asciiName}"; filename*=UTF-8''${encodeURIComponent(fname)}`
   );
   doc.pipe(res);
 
@@ -168,4 +204,4 @@ async function streamTicketPdf(res, { ticket, code, qrText, settings }) {
   doc.end();
 }
 
-module.exports = { verifyUrl, qrPngBuffer, streamTicketPdf };
+module.exports = { verifyUrl, qrPngBuffer, streamTicketPdf, ticketFileName };
