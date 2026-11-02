@@ -166,19 +166,41 @@ async function streamTicketPdf(res, { ticket, code, qrText, settings }) {
   doc.fill('#3a2f1a').font(DISPLAY).fontSize(12);
   doc.text('BILLET D’ENTRÉE', 24, 82, { characterSpacing: 2 });
 
-  const nameSize = (ticket.guest_name || '').length > 22 ? 20 : 27;
-  doc.font(DISPLAY).fontSize(nameSize).fill('#1f1a10');
+  // Nom de l'invité : on part de 27 pt et on réduit la police jusqu'à ce que
+  // le nom tienne sur une ligne (minimum NAME_MIN pt). S'il est encore trop
+  // long, il passe sur deux lignes et tout le bloc d'infos (date, billet n°,
+  // lieu, groupe, table) descend d'autant pour ne jamais être chevauché.
+  const NAME_X = 24;
+  const NAME_Y = 100;
+  const NAME_W = 240;
+  const NAME_MAX = 27;
+  const NAME_MIN = 18;
+  const INFO_Y = 150; // position normale de la date
+  const displayName = String(ticket.guest_name || '').replace(/\s+/g, ' ').trim();
+  let nameBottom = NAME_Y;
   // Nom vide = billet à compléter au stylo : on laisse la zone libre.
-  if (ticket.guest_name) doc.text(ticket.guest_name, 24, 100, { width: 240 });
+  if (displayName) {
+    doc.font(DISPLAY);
+    let nameSize = NAME_MAX;
+    while (nameSize > NAME_MIN && doc.fontSize(nameSize).widthOfString(displayName) > NAME_W) {
+      nameSize -= 1;
+    }
+    doc.fontSize(nameSize).fill('#1f1a10');
+    const nameH = doc.heightOfString(displayName, { width: NAME_W });
+    doc.text(displayName, NAME_X, NAME_Y, { width: NAME_W });
+    nameBottom = NAME_Y + nameH;
+  }
+  // Décalage vers le bas du bloc d'infos si le nom déborde sur la date.
+  const shift = Math.max(0, Math.ceil(nameBottom + 4 - INFO_Y));
 
   doc.font(SANS).fontSize(10).fill('#6b5c3a');
-  if (eventDate) doc.text(eventDate, 24, 150);
-  doc.text(`Billet n° ${ticket.seq}${ticket.is_couple ? '   ·   Couple (2 places)' : ''}`, 24, 168);
+  if (eventDate) doc.text(eventDate, 24, INFO_Y + shift);
+  doc.text(`Billet n° ${ticket.seq}${ticket.is_couple ? '   ·   Couple (2 places)' : ''}`, 24, 168 + shift);
   // Lieu (épingle) et heure (horloge) avec icônes dessinées, sur une seule ligne.
   if (eventVenue || eventTime) {
     doc.font(SANS).fontSize(10).fillColor('#6b5c3a');
     let x = 24;
-    const y = 186;
+    const y = 186 + shift;
     if (eventVenue) {
       drawPin(doc, x, y - 1, primary);
       x += 15;
@@ -191,7 +213,7 @@ async function streamTicketPdf(res, { ticket, code, qrText, settings }) {
       doc.text(eventTime, x, y, { lineBreak: false });
     }
   }
-  let ty = 204;
+  let ty = 204 + shift;
   if (code && code.label) { doc.text(`Groupe : ${code.label}`, 24, ty); ty += 18; }
   if (code && code.tableName) {
     doc.font(SANS_MED).fontSize(11).fillColor(primary)
