@@ -115,6 +115,7 @@ async function streamTicketPdf(res, { ticket, code, qrText, settings }) {
   let DISPLAY = 'Helvetica-Bold';
   let SANS = 'Helvetica';
   let SANS_MED = 'Helvetica-Bold';
+  let NOTE_FONT = 'Times-Italic';
   try {
     doc.registerFont('Display', path.join(FONT_DIR, 'CormorantGaramond-SemiBold.ttf'));
     doc.registerFont('Sans', path.join(FONT_DIR, 'Jost-Regular.ttf'));
@@ -122,6 +123,8 @@ async function streamTicketPdf(res, { ticket, code, qrText, settings }) {
     DISPLAY = 'Display';
     SANS = 'Sans';
     SANS_MED = 'SansMed';
+    doc.registerFont('Note', path.join(FONT_DIR, 'CormorantGaramond-Regular.ttf'));
+    NOTE_FONT = 'Note';
   } catch (_e) {}
 
   // Fond
@@ -200,6 +203,18 @@ async function streamTicketPdf(res, { ticket, code, qrText, settings }) {
   doc.image(qr, 280, 100, { width: 116, height: 116 });
   doc.font(SANS).fontSize(8).fill('#8a7a52');
   doc.text('À présenter à l’entrée', 280, 220, { width: 116, align: 'center' });
+
+  // Mot de ponctualité, en italique, en bas du billet (police du site inclinée).
+  const NOTE = 'La ponctualité est d’or : les mariés vous accueillent en personne.';
+  const noteY = 268;
+  doc.save();
+  // Cormorant n'a pas de fichier italique ici : on incline la police droite
+  // (Times-Italic, police de secours, est déjà italique).
+  if (NOTE_FONT === 'Note') doc.transform(1, 0, -0.2, 1, 0.2 * (noteY + 6), 0);
+  doc.font(NOTE_FONT)
+    .fontSize(12).fillColor('#6b5c3a')
+    .text(NOTE, 20, noteY, { width: 380, align: 'center', lineBreak: false });
+  doc.restore();
 
   doc.end();
 }

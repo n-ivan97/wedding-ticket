@@ -28,7 +28,8 @@ function renderTicket({ token, guestName, seq, isCouple, eventName, eventDate, e
         </div>
       </div>
       <img class="qr" alt="QR code" src="/api/ticket/${encodeURIComponent(token)}/qr.png" />
-    </div>`;
+    </div>
+    <div class="punct">La ponctualité est d’or : les mariés vous accueillent en personne.</div>`;
   return el;
 }
 

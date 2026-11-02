@@ -422,3 +422,36 @@ footer.foot a:hover { color: var(--orange); border-color: var(--orange); }
 .name-line .tog-col { display: flex; flex-direction: column; gap: 6px; }
 .blank-hint { font-size: 13px; color: var(--muted); font-style: italic; padding: 12px 4px; }
 .ticket .info .name.blank { min-height: 66px; }
+
+/* ---------- Présence par table (protocole) ---------- */
+.pres-table { border: 1px solid var(--line); border-radius: 14px; margin: 0 0 10px; background: #fff; overflow: hidden; }
+.pres-head {
+  width: 100%; display: flex; align-items: center; gap: 12px; padding: 16px 18px;
+  background: transparent; color: var(--ink); border: 0; border-radius: 0; text-align: left;
+  font-size: 15px; letter-spacing: 0; text-transform: none; box-shadow: none;
+}
+.pres-head:hover { background: var(--bg-2); box-shadow: none; }
+.pres-head .nm { flex: 1; font-family: var(--display); font-size: 20px; font-weight: 600; }
+.pres-head .ct { font-size: 13px; color: var(--muted); white-space: nowrap; }
+.pres-head .ct.full { color: var(--ok); font-weight: 600; }
+.pres-head .chev { transition: transform .2s; color: var(--muted); }
+.pres-table.open .pres-head .chev { transform: rotate(180deg); }
+.pres-body { display: none; border-top: 1px solid var(--line); padding: 4px 12px 8px; }
+.pres-table.open .pres-body { display: block; }
+.pres-item { display: flex; align-items: center; gap: 12px; padding: 12px 6px; border-bottom: 1px dashed var(--line); }
+.pres-item:last-child { border-bottom: 0; }
+.pres-item .who { flex: 1; min-width: 0; }
+.pres-item .nm { font-size: 16px; color: var(--ink); }
+.pres-item .lb { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.pres-item.on .nm { color: var(--ok); }
+.pres-item .pres-btn { flex: none; white-space: nowrap; }
+.pres-item.on .pres-btn { background: var(--ok); border-color: var(--ok); color: #fff; }
+.pres-item .pres-btn { min-width: 118px; }
+@media (max-width: 560px) {
+  .pres-item { gap: 10px; }
+  .pres-item .pres-btn { min-width: 0; padding: 8px 12px; }
+  .pres-item .nm { font-size: 15px; }
+}
+
+/* Mot de ponctualité en bas du billet */
+.ticket .punct { position: relative; text-align: center; font-family: var(--display); font-style: italic; font-size: 16px; color: var(--muted); padding: 0 20px 18px; }

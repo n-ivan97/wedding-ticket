@@ -216,6 +216,9 @@ router.post('/codes', requireAdmin, async (req, res) => {
   if (expiresAt && isNaN(expiresAt.getTime())) expiresAt = null;
   const tableId = req.body.tableId ? Number(req.body.tableId) : null;
 
+  if (!label) {
+    return res.status(400).json({ error: 'L’étiquette est obligatoire (ex : Famille Dupont).' });
+  }
   if (!ALLOWED_MAX.includes(maxTickets)) {
     return res
       .status(400)
@@ -755,6 +758,58 @@ router.delete('/codes/:id', requireAdmin, async (req, res) => {
     return res.json({ ok: true });
   } catch (err) {
     console.error('delete code:', err.message);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+// --- Modifier l'étiquette d'un code (les billets déjà générés la récupèrent) ---
+router.post('/codes/:id/label', requireAdmin, async (req, res) => {
+  const label = String(req.body.label || '').trim().slice(0, 120);
+  if (!label) return res.status(400).json({ error: 'L’étiquette est obligatoire.' });
+  try {
+    const { rows } = await pool.query(
+      `UPDATE codes SET label = $2 WHERE id = $1 RETURNING id, label`,
+      [Number(req.params.id), label]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Code introuvable' });
+    return res.json({ ok: true, ...rows[0] });
+  } catch (err) {
+    console.error('code label:', err.message);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+// --- Présence : billets regroupés par table (pour le protocole) ---
+router.get('/presence', requireAdmin, async (req, res) => {
+  try {
+    const { rows: tables } = await pool.query(
+      `SELECT id, name, seats FROM tables ORDER BY name`
+    );
+    const { rows: tickets } = await pool.query(
+      `SELECT t.token, t.guest_name, t.seq, t.is_couple, t.checked_in_at,
+              c.label, COALESCE(t.table_id, c.table_id) AS table_id
+         FROM tickets t
+         JOIN codes c ON c.id = t.code_id
+        ORDER BY c.label NULLS LAST, t.guest_name, t.seq`
+    );
+    const byTable = new Map(tables.map((tb) => [tb.id, { ...tb, tickets: [] }]));
+    const noTable = { id: null, name: 'Sans table', seats: null, tickets: [] };
+    for (const t of tickets) {
+      const tgt = (t.table_id != null && byTable.get(t.table_id)) || noTable;
+      tgt.tickets.push({
+        token: t.token,
+        guestName: t.guest_name,
+        seq: t.seq,
+        isCouple: !!t.is_couple,
+        label: t.label || '',
+        present: !!t.checked_in_at,
+      });
+    }
+    const out = Array.from(byTable.values());
+    if (noTable.tickets.length) out.push(noTable);
+    return res.json({ tables: out });
+  } catch (err) {
+    console.error('presence list:', err.message);
     return res.status(500).json({ error: 'Erreur serveur' });
   }
 });

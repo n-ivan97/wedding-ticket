@@ -30,7 +30,10 @@
     <!-- Espace connecté -->
     <div id="dash" class="hidden">
       <div class="row between no-print" style="margin-bottom:10px">
-        <button id="btnSettings" class="ghost small">⚙ Paramètres</button>
+        <div class="row" style="gap:10px">
+          <button id="btnSettings" class="ghost small">⚙ Paramètres</button>
+          <button id="btnPresence" class="ghost small">✓ Présence</button>
+        </div>
         <button id="logoutBtn" class="ghost small">Se déconnecter</button>
       </div>
 
@@ -57,8 +60,8 @@
             <input id="quantity" type="number" min="1" max="200" value="1" />
           </div>
           <div class="grow field">
-            <label for="label">Étiquette (optionnel)</label>
-            <input id="label" type="text" maxlength="120" placeholder="Ex : Famille Dupont" />
+            <label for="label">Étiquette (obligatoire)</label>
+            <input id="label" type="text" maxlength="120" placeholder="Ex : Famille Dupont" required />
           </div>
         </div>
         <div class="row" style="margin-top:14px">
@@ -268,6 +271,22 @@
           </div>
         </div>
       </div><!-- /viewSettings -->
+
+      <!-- ===== Vue Présence (protocole) ===== -->
+      <div id="viewPresence" class="hidden">
+        <div class="row between no-print" style="margin-bottom:14px">
+          <button id="btnBackDash2" class="ghost small">← Tableau de bord</button>
+          <button id="presRefresh" class="ghost small">↻ Rafraîchir</button>
+        </div>
+        <section class="card">
+          <div class="eyebrow">Protocole</div>
+          <h3 class="serif" style="margin:0">Présence par table</h3>
+          <div class="hint" style="margin-top:6px">Touchez une table pour dérouler la liste, puis marquez la présence devant chaque nom.</div>
+          <div id="presSummary" class="hint" style="margin-top:10px"></div>
+          <input id="presSearch" type="text" autocomplete="off" placeholder="Rechercher un nom ou une étiquette…" style="margin-top:14px" />
+          <div id="presList" style="margin-top:16px"></div>
+        </section>
+      </div><!-- /viewPresence -->
     </div>
 
     <footer class="foot no-print"><a href="/">← Site des invités</a></footer>

@@ -50,6 +50,8 @@
   function showView(which) {
     $('viewDash').classList.toggle('hidden', which !== 'dash');
     $('viewSettings').classList.toggle('hidden', which !== 'settings');
+    $('viewPresence').classList.toggle('hidden', which !== 'presence');
+    if (which === 'presence') startPresenceAuto(); else stopPresenceAuto();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
   $('btnSettings').addEventListener('click', () => {
@@ -58,6 +60,99 @@
     showView('settings');
   });
   $('btnBackDash').addEventListener('click', () => showView('dash'));
+  $('btnBackDash2').addEventListener('click', () => { showView('dash'); loadStats(); loadCodes(); });
+  $('btnPresence').addEventListener('click', () => {
+    showView('presence');
+    loadPresence();
+  });
+
+  // --- Présence par table (protocole) ---
+  const presOpen = new Set(); // tables dépliées (conservées au rafraîchissement)
+  let presData = [];
+  let presTimer = null;
+  function startPresenceAuto() {
+    stopPresenceAuto();
+    presTimer = setInterval(() => { if (!document.hidden) loadPresence(); }, 20000);
+  }
+  function stopPresenceAuto() { if (presTimer) clearInterval(presTimer); presTimer = null; }
+
+  async function loadPresence() {
+    try {
+      const r = await api('/presence');
+      const d = await r.json();
+      presData = d.tables || [];
+      renderPresence();
+    } catch (_e) {}
+  }
+  const places = (t) => (t.isCouple ? 2 : 1);
+
+  function renderPresence() {
+    const q = $('presSearch').value.trim().toLowerCase();
+    let allP = 0, allT = 0;
+    presData.forEach((tb) => tb.tickets.forEach((t) => { allT += places(t); if (t.present) allP += places(t); }));
+    $('presSummary').innerHTML = `<b>${allP}</b> / ${allT} personne(s) présente(s)`;
+
+    const html = presData.map((tb) => {
+      const key = String(tb.id);
+      const list = q
+        ? tb.tickets.filter((t) => (t.guestName + ' ' + t.label).toLowerCase().includes(q))
+        : tb.tickets;
+      if (q && !list.length) return '';
+      const p = tb.tickets.reduce((s, t) => s + (t.present ? places(t) : 0), 0);
+      const n = tb.tickets.reduce((s, t) => s + places(t), 0);
+      const open = q ? true : presOpen.has(key);
+      const rows = list.length
+        ? list.map((t) => `
+          <div class="pres-item ${t.present ? 'on' : ''}">
+            <div class="who">
+              <div class="nm">${t.guestName ? esc(t.guestName) : '<i>✍️ Nom au stylo</i>'}${t.isCouple ? ' <span class="badge cpl">👫 Couple</span>' : ''}</div>
+              <div class="lb">${esc(t.label || '—')} · billet n° ${t.seq}</div>
+            </div>
+            <button class="small ${t.present ? '' : 'ghost'} pres-btn" data-tok="${esc(t.token)}" data-p="${t.present ? '0' : '1'}">
+              ${t.present ? '✓ Présent·e' : 'Pointer'}</button>
+          </div>`).join('')
+        : '<div class="hint" style="padding:10px 4px">Aucun billet à cette table.</div>';
+      return `<div class="pres-table ${open ? 'open' : ''}" data-key="${esc(key)}">
+          <button class="pres-head" data-key="${esc(key)}">
+            <span class="nm">${esc(tb.name)}</span>
+            <span class="ct ${n && p >= n ? 'full' : ''}">${p} / ${n} présent(s)</span>
+            <span class="chev">▾</span>
+          </button>
+          <div class="pres-body">${rows}</div>
+        </div>`;
+    }).join('');
+    $('presList').innerHTML = html || '<div class="hint">Aucun résultat.</div>';
+
+    $('presList').querySelectorAll('.pres-head').forEach((b) =>
+      b.addEventListener('click', () => {
+        const k = b.dataset.key;
+        if (presOpen.has(k)) presOpen.delete(k); else presOpen.add(k);
+        b.parentElement.classList.toggle('open');
+      })
+    );
+    $('presList').querySelectorAll('.pres-btn').forEach((b) =>
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        const present = b.dataset.p === '1';
+        if (!present && !confirm('Annuler la présence de cet invité ?')) { b.disabled = false; return; }
+        try {
+          const r = await api('/tickets/' + encodeURIComponent(b.dataset.tok) + '/presence', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ present }),
+          });
+          if (!r.ok) throw new Error();
+          presData.forEach((tb) => tb.tickets.forEach((t) => { if (t.token === b.dataset.tok) t.present = present; }));
+          renderPresence();
+        } catch (_e) {
+          flash('Erreur, réessaie.', 'err');
+          b.disabled = false;
+        }
+      })
+    );
+  }
+  $('presSearch').addEventListener('input', renderPresence);
+  $('presRefresh').addEventListener('click', loadPresence);
 
   // --- Navigation interne des paramètres (gauche → droite) ---
   function selectSection(sec) {
@@ -394,8 +489,13 @@
 
   // --- Création de codes ---
   $('createBtn').addEventListener('click', async () => {
-    $('createBtn').disabled = true;
     $('createMsg').innerHTML = '';
+    if (!$('label').value.trim()) {
+      $('createMsg').innerHTML = '<div class="msg err">L’étiquette est obligatoire (ex : Famille Dupont).</div>';
+      $('label').focus();
+      return;
+    }
+    $('createBtn').disabled = true;
     try {
       const body = {
         maxTickets: Number($('maxTickets').value),
@@ -449,7 +549,10 @@
         else { state = 'Actif'; cls = 'on'; }
         return `<tr>
           <td><code>${esc(c.code)}</code></td>
-          <td>${esc(c.label) || '—'}</td>
+          <td style="white-space:nowrap">${c.label
+            ? esc(c.label)
+            : '<span class="badge warn">⚠ À renseigner</span>'}
+            <button class="small ghost mini" data-editlabel="${c.id}" data-label="${esc(c.label || '')}" title="Modifier l’étiquette">✎</button></td>
           <td>${c.table_name ? esc(c.table_name) : '<span style="color:var(--faint)">—</span>'}</td>
           <td>${c.used_count} / ${c.max_tickets}</td>
           <td>${c.checked_in}</td>
@@ -468,6 +571,24 @@
           await api('/codes/' + b.dataset.toggle + '/toggle', { method: 'POST' });
           loadCodes();
           loadStats();
+        })
+      );
+
+      tbody.querySelectorAll('[data-editlabel]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          const v = prompt('Étiquette du code (obligatoire) — elle s’appliquera aussi aux billets déjà générés :', b.dataset.label);
+          if (v == null) return;
+          if (!v.trim()) return flash('L’étiquette ne peut pas être vide.', 'err');
+          const r = await api('/codes/' + b.dataset.editlabel + '/label', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ label: v.trim() }),
+          });
+          const d = await r.json();
+          if (!r.ok) return flash(d.error || 'Erreur', 'err');
+          flash('Étiquette enregistrée ✓', 'ok');
+          $('codeDetail').innerHTML = '';
+          loadCodes();
         })
       );
 
