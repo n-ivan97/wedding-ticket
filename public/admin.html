@@ -33,6 +33,7 @@
         <div class="row" style="gap:10px">
           <button id="btnSettings" class="ghost small">⚙ Paramètres</button>
           <button id="btnPresence" class="ghost small">✓ Présence</button>
+          <button id="btnScan" class="gold small">📷 Scanner</button>
         </div>
         <button id="logoutBtn" class="ghost small">Se déconnecter</button>
       </div>
@@ -287,12 +288,30 @@
           <div id="presList" style="margin-top:16px"></div>
         </section>
       </div><!-- /viewPresence -->
+
+      <!-- ===== Vue Scanner (contrôle d'entrée) ===== -->
+      <div id="viewScan" class="hidden">
+        <div class="row no-print" style="margin-bottom:14px">
+          <button id="btnBackDash3" class="ghost small">← Tableau de bord</button>
+        </div>
+        <section class="card scan-card">
+          <div class="eyebrow">Contrôle d'entrée</div>
+          <h3 class="serif" style="margin:0">Scanner un billet</h3>
+          <div class="scan-cam" id="scanCam">
+            <video id="scanVideo" playsinline muted></video>
+            <div class="scan-frame"></div>
+          </div>
+          <div id="scanMsg" class="hint" style="text-align:center;margin-top:10px">Pointez la caméra vers le QR code du billet.</div>
+          <div id="scanResult"></div>
+        </section>
+      </div><!-- /viewScan -->
     </div>
 
     <footer class="foot no-print"><a href="/">← Site des invités</a></footer>
   </div>
 
   <script src="/theme.js"></script>
+  <script src="/vendor/jsQR.js"></script>
   <script src="/admin.js"></script>
 </body>
 </html>

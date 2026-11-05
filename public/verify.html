@@ -59,7 +59,8 @@
           <div class="top"><span class="serif">${t.guest_name ? esc(t.guest_name) : '✍️ Nom écrit au stylo (voir billet)'}</span></div>
           <div class="body">
             <div class="info">
-              <div class="meta">Billet n° ${t.seq}${t.label ? ' • ' + esc(t.label) : ''}</div>
+              <div class="meta">Billet n° ${t.seq}${t.label ? ' • ' + esc(t.label) : ''}${t.is_couple ? ' • <b>Couple (2 personnes)</b>' : ''}</div>
+              <div class="scan-table">${t.table_name ? '🍽️ Table : <b>' + esc(t.table_name) + '</b>' : '🍽️ Pas de table attribuée'}</div>
               <div style="margin-top:8px">
                 ${checked
                   ? '<span class="badge warn">⚠️ Déjà validé</span><div class="meta">le ' + new Date(t.checked_in_at).toLocaleString('fr-FR') + '</div>'
@@ -68,7 +69,7 @@
             </div>
           </div>
         </div>
-        ${checked ? '' : '<div class="row"><button id="checkinBtn" class="grow">✓ Valider l\\'entrée</button></div>'}
+        ${checked ? '' : '<div class="row"><button id="checkinBtn" class="grow">✓ Valider l’entrée</button></div>'}
         <div id="ciMsg"></div>`;
       const btn = $('checkinBtn');
       if (btn) btn.addEventListener('click', checkin);

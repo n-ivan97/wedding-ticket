@@ -51,6 +51,8 @@
     $('viewDash').classList.toggle('hidden', which !== 'dash');
     $('viewSettings').classList.toggle('hidden', which !== 'settings');
     $('viewPresence').classList.toggle('hidden', which !== 'presence');
+    $('viewScan').classList.toggle('hidden', which !== 'scan');
+    if (which !== 'scan') stopScan();
     if (which === 'presence') startPresenceAuto(); else stopPresenceAuto();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -152,6 +154,143 @@
     );
   }
   $('presSearch').addEventListener('input', renderPresence);
+
+  // --- Scanner de QR codes (caméra du téléphone) ---
+  let scanStream = null;
+  let scanRaf = null;
+  let scanBusy = false;
+  const scanCanvas = document.createElement('canvas');
+  const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
+
+  $('btnScan').addEventListener('click', () => { showView('scan'); startScan(); });
+  $('btnBackDash3').addEventListener('click', () => { showView('dash'); loadStats(); loadCodes(); });
+
+  async function startScan() {
+    $('scanResult').innerHTML = '';
+    $('scanCam').style.display = '';
+    scanBusy = false;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      $('scanMsg').innerHTML = '<div class="msg err">Caméra indisponible sur ce navigateur. Utilisez l’appareil photo du téléphone pour scanner le QR code.</div>';
+      return;
+    }
+    try {
+      scanStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false,
+      });
+      const v = $('scanVideo');
+      v.srcObject = scanStream;
+      await v.play();
+      $('scanMsg').textContent = 'Pointez la caméra vers le QR code du billet.';
+      scanLoop();
+    } catch (_e) {
+      $('scanMsg').innerHTML = '<div class="msg err">Accès à la caméra refusé. Autorisez la caméra pour ce site dans le navigateur, puis réessayez.</div>' +
+        '<div class="row" style="justify-content:center;margin-top:10px"><button class="small" id="scanRetry">Réessayer</button></div>';
+      const b = $('scanRetry');
+      if (b) b.addEventListener('click', startScan);
+    }
+  }
+
+  function stopScan() {
+    if (scanRaf) cancelAnimationFrame(scanRaf);
+    scanRaf = null;
+    if (scanStream) scanStream.getTracks().forEach((t) => t.stop());
+    scanStream = null;
+  }
+
+  function scanLoop() {
+    const v = $('scanVideo');
+    if (!scanStream) return;
+    if (!scanBusy && v.readyState >= 2 && v.videoWidth) {
+      const w = 480;
+      const h = Math.round((v.videoHeight / v.videoWidth) * w);
+      scanCanvas.width = w;
+      scanCanvas.height = h;
+      scanCtx.drawImage(v, 0, 0, w, h);
+      const img = scanCtx.getImageData(0, 0, w, h);
+      const code = window.jsQR ? jsQR(img.data, w, h, { inversionAttempts: 'dontInvert' }) : null;
+      if (code && code.data) onScanned(code.data);
+    }
+    scanRaf = requestAnimationFrame(scanLoop);
+  }
+
+  function tokenFromQr(text) {
+    const m = String(text).match(/\/verify\/([A-Za-z0-9_-]+)/);
+    return m ? m[1] : null;
+  }
+
+  async function onScanned(text) {
+    const token = tokenFromQr(text);
+    if (!token) {
+      $('scanMsg').innerHTML = '<span style="color:var(--err)">Ce QR code n’est pas un billet du mariage.</span>';
+      return;
+    }
+    scanBusy = true;
+    if (navigator.vibrate) navigator.vibrate(80);
+    stopScan();
+    $('scanCam').style.display = 'none';
+    $('scanMsg').textContent = '';
+    await showScanTicket(token);
+  }
+
+  async function showScanTicket(token, note) {
+    const box = $('scanResult');
+    box.innerHTML = '<div class="msg info">Vérification…</div>';
+    let t;
+    try {
+      const r = await api('/verify/' + encodeURIComponent(token));
+      if (!r.ok) {
+        box.innerHTML = '<div class="msg err">Billet introuvable.</div>' + nextBtn();
+        bindNext();
+        return;
+      }
+      t = await r.json();
+    } catch (_e) {
+      box.innerHTML = '<div class="msg err">Erreur réseau. Réessayez.</div>' + nextBtn();
+      bindNext();
+      return;
+    }
+    const checked = !!t.checked_in_at;
+    box.innerHTML = `
+      <div class="scan-res ${checked ? 'already' : 'ok'}">
+        <div class="st">${checked ? '⚠️ Déjà validé' : '✓ Billet valide'}</div>
+        <div class="nm">${t.guest_name ? esc(t.guest_name) : '✍️ Nom écrit au stylo (voir billet)'}</div>
+        <div class="lb">${esc(t.label || '—')} · billet n° ${t.seq}${t.is_couple ? ' · <b>Couple (2 personnes)</b>' : ''}</div>
+        <div class="tb">${t.table_name ? '🍽️ Table : <b>' + esc(t.table_name) + '</b>' : '🍽️ Pas de table attribuée'}</div>
+        ${checked ? '<div class="when">Entrée déjà validée le ' + new Date(t.checked_in_at).toLocaleString('fr-FR') + '</div>' : ''}
+      </div>
+      ${note || ''}
+      <div class="scan-actions">
+        ${checked ? '' : '<button id="scanCheckin">✓ Valider l’entrée</button>'}
+        <button class="ghost" id="scanNext">📷 Scanner suivant</button>
+      </div>`;
+    bindNext();
+    const ci = $('scanCheckin');
+    if (ci) ci.addEventListener('click', async () => {
+      ci.disabled = true;
+      const r = await api('/verify/' + encodeURIComponent(token) + '/checkin', { method: 'POST' });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok || d.alreadyCheckedIn) {
+        if (navigator.vibrate) navigator.vibrate([60, 40, 60]);
+        flash(r.ok ? 'Entrée validée ✓' : 'Déjà validé', r.ok ? 'ok' : 'err');
+        showScanTicket(token, r.ok ? '<div class="msg ok">Entrée validée ✓</div>' : '');
+      } else {
+        flash(d.error || 'Erreur', 'err');
+        ci.disabled = false;
+      }
+    });
+  }
+  function nextBtn() {
+    return '<div class="scan-actions"><button class="ghost" id="scanNext">📷 Scanner suivant</button></div>';
+  }
+  function bindNext() {
+    const b = $('scanNext');
+    if (b) b.addEventListener('click', startScan);
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopScan();
+    else if (!$('viewScan').classList.contains('hidden') && !scanBusy && !scanStream) startScan();
+  });
   $('presRefresh').addEventListener('click', loadPresence);
 
   // --- Navigation interne des paramètres (gauche → droite) ---

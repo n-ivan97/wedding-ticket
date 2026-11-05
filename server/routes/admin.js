@@ -565,8 +565,12 @@ router.get('/codes/:id/tickets', requireAdmin, async (req, res) => {
 router.get('/verify/:token', requireAdmin, async (req, res) => {
   try {
     const { rows } = await pool.query(
-      `SELECT t.token, t.guest_name, t.seq, t.checked_in_at, c.label
-         FROM tickets t JOIN codes c ON c.id = t.code_id
+      `SELECT t.token, t.guest_name, t.seq, t.checked_in_at, t.is_couple, c.label,
+              COALESCE(tt.name, ct.name) AS table_name
+         FROM tickets t
+         JOIN codes c ON c.id = t.code_id
+         LEFT JOIN tables tt ON tt.id = t.table_id
+         LEFT JOIN tables ct ON ct.id = c.table_id
         WHERE t.token = $1`,
       [req.params.token]
     );
