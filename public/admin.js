@@ -784,7 +784,7 @@
               ? `<span class="hint" style="margin:0">↳ ${esc(codeTableName)}</span>`
               : `<select class="ticket-table mini-select" data-token="${esc(t.token)}"></select>`;
             return `<tr class="pres-row">
-              <td><span class="dot ${here ? 'here' : 'away'}"></span>${t.guest_name ? esc(t.guest_name) : '<i style="color:var(--muted)">✍️ Nom au stylo</i>'}${t.is_couple ? ' <span class="badge cpl">👫 Couple</span>' : ''}</td>
+              <td><span class="dot ${here ? 'here' : 'away'}"></span>${t.guest_name ? esc(t.guest_name) : '<i style="color:var(--muted)">✍️ Nom au stylo</i>'}${t.pen_name && t.guest_name ? ' <span class="hint" style="margin:0" title="Billet « nom au stylo » renommé depuis l’admin">✍️</span>' : ''}${t.is_couple ? ' <span class="badge cpl">👫 Couple</span>' : ''}</td>
               <td>${t.seq}</td>
               <td>${tableCell}</td>
               <td>${here
@@ -792,6 +792,7 @@
                 : '<span class="badge off">Attendu·e</span>'}</td>
               <td style="white-space:nowrap">
                 <a class="small ghost mini" href="/api/ticket/${esc(t.token)}/pdf" target="_blank">PDF</a>
+                ${t.pen_name ? `<button class="small ghost mini" data-rename="${esc(t.token)}" data-name="${esc(t.guest_name || '')}">${t.guest_name ? 'Modifier le nom' : 'Mettre un nom'}</button>` : ''}
                 <button class="small ghost mini" data-couple="${esc(t.token)}" data-makecouple="${t.is_couple ? '0' : '1'}">${t.is_couple ? 'Retirer couple' : 'Couple'}</button>
                 <button class="small ghost mini" data-pres="${esc(t.token)}" data-present="${here ? '0' : '1'}">
                   ${here ? 'Marquer absent·e' : 'Marquer présent·e'}</button>
@@ -872,6 +873,26 @@
           loadCodes();
           loadStats();
           loadTables();
+        })
+      );
+
+      box.querySelectorAll('[data-rename]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          const v = prompt(
+            'Nom à imprimer sur ce billet (ex. « M. & Mme DUPONT »).\nLaisse vide pour revenir à un billet « nom au stylo ».',
+            b.dataset.name
+          );
+          if (v === null) return;
+          const r = await api('/tickets/' + encodeURIComponent(b.dataset.rename) + '/name', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name: v }),
+          });
+          const d = await r.json();
+          if (!r.ok) return flash(d.error || 'Erreur', 'err');
+          flash(d.guest_name ? 'Nom enregistré ✓ — retélécharge le PDF' : 'Billet remis en « nom au stylo » ✓', 'ok');
+          loadCodeDetail(id, code, label);
+          loadPresence && loadPresence().catch(() => {});
         })
       );
 

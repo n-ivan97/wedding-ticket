@@ -544,7 +544,7 @@ router.get('/codes/:id/tickets', requireAdmin, async (req, res) => {
     );
     const { rows } = await pool.query(
       `SELECT t.token, t.guest_name, t.seq, t.checked_in_at, t.created_at,
-              t.table_id, t.is_couple, tt.name AS ticket_table_name
+              t.table_id, t.is_couple, t.pen_name, tt.name AS ticket_table_name
          FROM tickets t
          LEFT JOIN tables tt ON tt.id = t.table_id
         WHERE t.code_id = $1 ORDER BY t.seq`,
@@ -630,6 +630,37 @@ router.post('/tickets/:token/presence', requireAdmin, async (req, res) => {
     return res.json({ ok: true, ...rows[0] });
   } catch (err) {
     console.error('presence:', err.message);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+// --- Renseigner / modifier le nom d'un billet « nom au stylo » ---
+// Seuls les billets générés avec l'option « nom au stylo » sont modifiables.
+// Nom vide = le billet redevient un billet à compléter à la main.
+router.post('/tickets/:token/name', requireAdmin, async (req, res) => {
+  const name = String((req.body && req.body.name) || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 120);
+  try {
+    const { rows } = await pool.query(
+      `SELECT pen_name FROM tickets WHERE token = $1`,
+      [req.params.token]
+    );
+    if (rows.length === 0)
+      return res.status(404).json({ error: 'Billet introuvable' });
+    if (!rows[0].pen_name)
+      return res.status(409).json({
+        error: 'Seuls les billets « nom au stylo » peuvent être renommés.',
+      });
+    const { rows: up } = await pool.query(
+      `UPDATE tickets SET guest_name = $2 WHERE token = $1
+        RETURNING token, guest_name`,
+      [req.params.token, name]
+    );
+    return res.json({ ok: true, ...up[0] });
+  } catch (err) {
+    console.error('ticket name:', err.message);
     return res.status(500).json({ error: 'Erreur serveur' });
   }
 });

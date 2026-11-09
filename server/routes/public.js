@@ -173,9 +173,9 @@ router.post('/generate', codeLimiter, async (req, res) => {
       seq += 1;
       const token = generateToken();
       await client.query(
-        `INSERT INTO tickets (token, code_id, guest_name, seq, is_couple)
-         VALUES ($1, $2, $3, $4, $5)`,
-        [token, c.id, e.name, seq, e.isCouple]
+        `INSERT INTO tickets (token, code_id, guest_name, seq, is_couple, pen_name)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [token, c.id, e.name, seq, e.isCouple, !!e.blank]
       );
       created.push({ token, guest_name: e.name, seq, is_couple: e.isCouple });
     }

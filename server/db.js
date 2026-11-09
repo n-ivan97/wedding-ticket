@@ -208,6 +208,16 @@ async function initSchema() {
     `ALTER TABLE tickets ADD COLUMN IF NOT EXISTS is_couple BOOLEAN NOT NULL DEFAULT FALSE;`
   );
 
+  // Billet « nom au stylo » : reste marqué comme tel même après que
+  // l'organisateur a renseigné le nom depuis l'admin (nom modifiable).
+  await pool.query(
+    `ALTER TABLE tickets ADD COLUMN IF NOT EXISTS pen_name BOOLEAN NOT NULL DEFAULT FALSE;`
+  );
+  // Rattrapage : les billets déjà générés sans nom sont des billets « stylo ».
+  await pool.query(
+    `UPDATE tickets SET pen_name = TRUE WHERE guest_name = '' AND pen_name = FALSE;`
+  );
+
   // Réglages de l'événement (modifiables depuis l'espace organisateur).
   await pool.query(`
     CREATE TABLE IF NOT EXISTS settings (
