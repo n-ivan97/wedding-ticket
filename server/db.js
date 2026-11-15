@@ -218,6 +218,11 @@ async function initSchema() {
     `UPDATE tickets SET pen_name = TRUE WHERE guest_name = '' AND pen_name = FALSE;`
   );
 
+  // Compte qui a validé l'entrée (scan ou pointage manuel).
+  await pool.query(
+    `ALTER TABLE tickets ADD COLUMN IF NOT EXISTS checked_in_by TEXT;`
+  );
+
   // Réglages de l'événement (modifiables depuis l'espace organisateur).
   await pool.query(`
     CREATE TABLE IF NOT EXISTS settings (

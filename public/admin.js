@@ -1,6 +1,8 @@
 (function () {
   const $ = (id) => document.getElementById(id);
   let isSuper = false;
+  let isProtocol = false;
+  let myRole = '';
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) =>
@@ -35,33 +37,63 @@
     $('loginCard').classList.remove('hidden');
     $('dash').classList.add('hidden');
   }
-  function showDash() {
+  async function showDash() {
     $('loginCard').classList.add('hidden');
     $('dash').classList.remove('hidden');
+    await loadMe();
+    if (isProtocol) {
+      // Protocole : uniquement Présence, Scanner et son mot de passe.
+      showView('presence');
+      loadPresence();
+      return;
+    }
     showView('dash');
-    loadMe();
     loadSettings();
     loadTables();
     loadStats();
     loadCodes();
   }
+  const homeView = () => (isProtocol ? 'presence' : 'dash');
 
   // --- Bascule Tableau de bord / Paramètres ---
   function showView(which) {
+    if (isProtocol && which === 'dash') which = 'presence';
     $('viewDash').classList.toggle('hidden', which !== 'dash');
     $('viewSettings').classList.toggle('hidden', which !== 'settings');
     $('viewPresence').classList.toggle('hidden', which !== 'presence');
     $('viewScan').classList.toggle('hidden', which !== 'scan');
     if (which !== 'scan') stopScan();
     if (which === 'presence') startPresenceAuto(); else stopPresenceAuto();
+    document.querySelectorAll('#tabbar [data-tab]').forEach((b) =>
+      b.classList.toggle('active', b.dataset.tab === which)
+    );
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
+
+  // Barre d'onglets (téléphone) : mêmes actions que les boutons du haut.
+  document.querySelectorAll('#tabbar [data-tab]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const t = b.dataset.tab;
+      if (t === 'dash') { showView('dash'); loadStats(); loadCodes(); }
+      else if (t === 'presence') $('btnPresence').click();
+      else if (t === 'scan') $('btnScan').click();
+      else if (t === 'settings') $('btnSettings').click();
+    })
+  );
   $('btnSettings').addEventListener('click', () => {
+    if (isProtocol) {
+      selectSection('account');
+      showView('settings');
+      return;
+    }
     loadSettings();
     selectSection('event');
     showView('settings');
   });
-  $('btnBackDash').addEventListener('click', () => showView('dash'));
+  $('btnBackDash').addEventListener('click', () => {
+    showView(homeView());
+    if (isProtocol) loadPresence();
+  });
   $('btnBackDash2').addEventListener('click', () => { showView('dash'); loadStats(); loadCodes(); });
   $('btnPresence').addEventListener('click', () => {
     showView('presence');
@@ -88,6 +120,10 @@
   }
   const places = (t) => (t.isCouple ? 2 : 1);
 
+  let presOnlyAbsent = false;
+  const hhmm = (d) => (d ? new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '');
+  const byWho = (who, at) => (at ? `Validé${who ? ' par ' + esc(who) : ''} à ${hhmm(at)}` : '');
+
   function renderPresence() {
     const q = $('presSearch').value.trim().toLowerCase();
     let allP = 0, allT = 0;
@@ -96,19 +132,21 @@
 
     const html = presData.map((tb) => {
       const key = String(tb.id);
-      const list = q
+      let list = q
         ? tb.tickets.filter((t) => (t.guestName + ' ' + t.label).toLowerCase().includes(q))
         : tb.tickets;
-      if (q && !list.length) return '';
+      if (presOnlyAbsent) list = list.filter((t) => !t.present);
+      if ((q || presOnlyAbsent) && !list.length) return '';
       const p = tb.tickets.reduce((s, t) => s + (t.present ? places(t) : 0), 0);
       const n = tb.tickets.reduce((s, t) => s + places(t), 0);
-      const open = q ? true : presOpen.has(key);
+      const open = q || presOnlyAbsent ? true : presOpen.has(key);
       const rows = list.length
         ? list.map((t) => `
           <div class="pres-item ${t.present ? 'on' : ''}">
             <div class="who">
               <div class="nm">${t.guestName ? esc(t.guestName) : '<i>✍️ Nom au stylo</i>'}${t.isCouple ? ' <span class="badge cpl">👫 Couple</span>' : ''}</div>
               <div class="lb">${esc(t.label || '—')} · billet n° ${t.seq}</div>
+              ${t.present ? `<div class="by">${byWho(t.checkedInBy, t.checkedInAt)}</div>` : ''}
             </div>
             <button class="small ${t.present ? '' : 'ghost'} pres-btn" data-tok="${esc(t.token)}" data-p="${t.present ? '0' : '1'}">
               ${t.present ? '✓ Présent·e' : 'Pointer'}</button>
@@ -123,7 +161,7 @@
           <div class="pres-body">${rows}</div>
         </div>`;
     }).join('');
-    $('presList').innerHTML = html || '<div class="hint">Aucun résultat.</div>';
+    $('presList').innerHTML = html || `<div class="hint">${presOnlyAbsent && !q ? 'Tout le monde est arrivé 🎉' : 'Aucun résultat.'}</div>`;
 
     $('presList').querySelectorAll('.pres-head').forEach((b) =>
       b.addEventListener('click', () => {
@@ -144,7 +182,13 @@
             body: JSON.stringify({ present }),
           });
           if (!r.ok) throw new Error();
-          presData.forEach((tb) => tb.tickets.forEach((t) => { if (t.token === b.dataset.tok) t.present = present; }));
+          const d = await r.json().catch(() => ({}));
+          presData.forEach((tb) => tb.tickets.forEach((t) => {
+            if (t.token !== b.dataset.tok) return;
+            t.present = present;
+            t.checkedInAt = present ? d.checked_in_at : null;
+            t.checkedInBy = present ? d.checked_in_by || '' : '';
+          }));
           renderPresence();
         } catch (_e) {
           flash('Erreur, réessaie.', 'err');
@@ -154,6 +198,39 @@
     );
   }
   $('presSearch').addEventListener('input', renderPresence);
+  $('presAbsent').addEventListener('click', () => {
+    presOnlyAbsent = !presOnlyAbsent;
+    $('presAbsent').classList.toggle('ghost', !presOnlyAbsent);
+    $('presAbsent').textContent = presOnlyAbsent ? '✓ Pas encore arrivés' : 'Pas encore arrivés';
+    renderPresence();
+  });
+
+  // Liste imprimable par table (secours si internet coupe à la salle).
+  $('presPrint').addEventListener('click', async () => {
+    await loadPresence();
+    const ev = $('presSummary').textContent;
+    const now = new Date().toLocaleString('fr-FR');
+    const tables = presData.map((tb) => {
+      const n = tb.tickets.reduce((s, t) => s + places(t), 0);
+      const rows = tb.tickets.length
+        ? tb.tickets.map((t) => `<tr>
+            <td class="box">${t.present ? '☑' : '☐'}</td>
+            <td>${t.guestName ? esc(t.guestName) : '<i>Nom au stylo</i>'}${t.isCouple ? ' <b>(couple, 2 pers.)</b>' : ''}</td>
+            <td>${esc(t.label || '—')}</td>
+            <td>n° ${t.seq}</td></tr>`).join('')
+        : '<tr><td colspan="4"><i>Aucun billet</i></td></tr>';
+      return `<section class="pt">
+          <h2>${esc(tb.name)} <small>${n} personne(s)${tb.seats ? ' · ' + tb.seats + ' places' : ''}</small></h2>
+          <table><thead><tr><th></th><th>Invité·e</th><th>Étiquette</th><th>Billet</th></tr></thead><tbody>${rows}</tbody></table>
+        </section>`;
+    }).join('');
+    $('printArea').innerHTML = `<div class="print-head"><h1>Liste des invités par table</h1><p>Imprimée le ${now} · ${esc(ev)} · ☑ = déjà arrivé</p></div>${tables}`;
+    document.body.classList.add('printing-list');
+    setTimeout(() => {
+      window.print();
+      document.body.classList.remove('printing-list');
+    }, 50);
+  });
 
   // --- Scanner de QR codes (caméra du téléphone) ---
   let scanStream = null;
@@ -163,9 +240,26 @@
   const scanCtx = scanCanvas.getContext('2d', { willReadFrequently: true });
 
   $('btnScan').addEventListener('click', () => { showView('scan'); startScan(); });
+  // Quitter le scanner : l'écran peut de nouveau se mettre en veille.
+  $('btnPresence').addEventListener('click', () => keepAwake(false));
+  $('btnSettings').addEventListener('click', () => keepAwake(false));
   $('btnBackDash3').addEventListener('click', () => { showView('dash'); loadStats(); loadCodes(); });
 
+  let wakeLock = null;
+  async function keepAwake(on) {
+    try {
+      if (on && 'wakeLock' in navigator && !wakeLock) {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeLock.addEventListener('release', () => { wakeLock = null; });
+      } else if (!on && wakeLock) {
+        await wakeLock.release();
+        wakeLock = null;
+      }
+    } catch (_e) {}
+  }
+
   async function startScan() {
+    keepAwake(true);
     $('scanResult').innerHTML = '';
     $('scanCam').style.display = '';
     scanBusy = false;
@@ -257,7 +351,7 @@
         <div class="nm">${t.guest_name ? esc(t.guest_name) : '✍️ Nom écrit au stylo (voir billet)'}</div>
         <div class="lb">${esc(t.label || '—')} · billet n° ${t.seq}${t.is_couple ? ' · <b>Couple (2 personnes)</b>' : ''}</div>
         <div class="tb">${t.table_name ? '🍽️ Table : <b>' + esc(t.table_name) + '</b>' : '🍽️ Pas de table attribuée'}</div>
-        ${checked ? '<div class="when">Entrée déjà validée le ' + new Date(t.checked_in_at).toLocaleString('fr-FR') + '</div>' : ''}
+        ${checked ? '<div class="when">Entrée déjà validée le ' + new Date(t.checked_in_at).toLocaleString('fr-FR') + (t.checked_in_by ? ' par <b>' + esc(t.checked_in_by) + '</b>' : '') + '</div>' : ''}
       </div>
       ${note || ''}
       <div class="scan-actions">
@@ -386,6 +480,11 @@
     const name = $('tableName').value.trim();
     const seats = Number($('tableSeats').value);
     $('tableMsg').innerHTML = '';
+    if (!$('tableSeats').value || !Number.isInteger(seats) || seats < 1) {
+      $('tableMsg').innerHTML = '<div class="msg err">Indique le nombre de places de la table.</div>';
+      $('tableSeats').focus();
+      return;
+    }
     $('createTable').disabled = true;
     try {
       const r = await api('/tables', {
@@ -396,10 +495,36 @@
       const d = await r.json();
       if (!r.ok) return ($('tableMsg').innerHTML = `<div class="msg err">${esc(d.error)}</div>`);
       $('tableName').value = '';
+      $('tableSeats').value = '';
       loadTables();
     } catch (_e) {} finally {
       $('createTable').disabled = false;
     }
+  });
+
+  $('applyAllSeats').addEventListener('click', async () => {
+    const seats = Number($('allSeats').value);
+    $('allSeatsMsg').innerHTML = '';
+    if (!$('allSeats').value || !Number.isInteger(seats) || seats < 1) {
+      $('allSeatsMsg').innerHTML = '<div class="msg err">Indique un nombre de places.</div>';
+      return;
+    }
+    if (!confirm(`Mettre toutes les tables à ${seats} places ?`)) return;
+    const r = await api('/tables-seats', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ seats }),
+    });
+    const d = await r.json();
+    if (!r.ok) return ($('allSeatsMsg').innerHTML = `<div class="msg err">${esc(d.error)}</div>`);
+    let html = `<div class="msg ok">${d.updated} table(s) passée(s) à ${seats} places.</div>`;
+    if (d.skipped.length) {
+      html += `<div class="msg err">Non modifiée(s), déjà plus de ${seats} places réservées : ` +
+        d.skipped.map((x) => `${esc(x.name)} (${x.reserved})`).join(', ') + '.</div>';
+    }
+    $('allSeatsMsg').innerHTML = html;
+    $('allSeats').value = '';
+    loadTables();
   });
 
   // --- Qui suis-je (rôle + version) ---
@@ -408,10 +533,17 @@
       const r = await api('/me');
       const me = await r.json();
       isSuper = me.role === 'super';
+      isProtocol = me.role === 'protocol';
+      myRole = me.role;
+      document.body.classList.toggle('role-protocol', isProtocol);
+      $('btnBackDash').textContent = isProtocol ? '← Présence' : '← Tableau de bord';
+      $('dashTitle').textContent = isProtocol ? 'Accueil des invités' : 'Tableau de bord';
+      document.querySelector('.tab-set-lbl').textContent = isProtocol ? 'Compte' : 'Réglages';
+      document.querySelector('.hero .kicker').textContent = isProtocol ? 'Espace protocole' : 'Espace organisateur';
       $('settingsVersion').textContent = 'Billet Wedding · v' + me.appVersion;
       $('whoami').innerHTML =
         `Connecté en tant que <b>${esc(me.username)}</b> — ` +
-        (isSuper ? 'super-administrateur.' : 'organisateur.');
+        (isSuper ? 'super-administrateur.' : isProtocol ? 'protocole (présence et scanner).' : 'organisateur.');
       document.querySelectorAll('.super-only').forEach((el) => {
         el.style.display = isSuper ? '' : 'none';
       });
@@ -514,7 +646,7 @@
       const r = await api('/accounts', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username, password }),
+        body: JSON.stringify({ username, password, role: $('newRole').value }),
       });
       const d = await r.json();
       if (!r.ok) return ($('accountMsg').innerHTML = `<div class="msg err">${esc(d.error)}</div>`);
@@ -538,11 +670,14 @@
           const role =
             a.role === 'super'
               ? '<span class="badge on">Super-admin</span>'
+              : a.role === 'protocol'
+              ? '<span class="badge cpl">Protocole</span>'
               : '<span class="badge off">Organisateur</span>';
           const actions =
             a.role === 'super'
               ? '<span class="hint" style="margin:0">Compte protégé</span>'
-              : `<button class="small ghost mini" data-resetpw="${a.id}" data-user="${esc(a.username)}">Réinitialiser</button>
+              : `<button class="small ghost mini" data-editacc="${a.id}" data-user="${esc(a.username)}" data-role="${esc(a.role)}">Modifier</button>
+                 <button class="small ghost mini" data-resetpw="${a.id}" data-user="${esc(a.username)}">Mot de passe</button>
                  <button class="small danger mini" data-delacc="${a.id}" data-user="${esc(a.username)}">Supprimer</button>`;
           return `<tr>
             <td><b>${esc(a.username)}</b></td>
@@ -559,6 +694,34 @@
           const r = await api('/accounts/' + b.dataset.delacc, { method: 'DELETE' });
           if (r.ok) { flash('Compte supprimé', 'ok'); loadAccounts(); }
           else { const d = await r.json(); flash(d.error || 'Erreur', 'err'); }
+        })
+      );
+      tb.querySelectorAll('[data-editacc]').forEach((b) =>
+        b.addEventListener('click', () => {
+          const tr = b.closest('tr');
+          tr.innerHTML = `
+            <td><input class="ea-user" type="text" value="${esc(b.dataset.user)}" autocapitalize="none" spellcheck="false" style="min-width:120px" /></td>
+            <td><select class="ea-role" style="width:auto">
+              <option value="protocol" ${b.dataset.role === 'protocol' ? 'selected' : ''}>Protocole</option>
+              <option value="organizer" ${b.dataset.role === 'organizer' ? 'selected' : ''}>Organisateur</option>
+            </select></td>
+            <td></td>
+            <td style="white-space:nowrap">
+              <button class="small mini ea-save">Enregistrer</button>
+              <button class="small ghost mini ea-cancel">Annuler</button>
+            </td>`;
+          tr.querySelector('.ea-cancel').addEventListener('click', loadAccounts);
+          tr.querySelector('.ea-save').addEventListener('click', async () => {
+            const r = await api('/accounts/' + b.dataset.editacc, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ username: tr.querySelector('.ea-user').value.trim(), role: tr.querySelector('.ea-role').value }),
+            });
+            const d = await r.json();
+            if (!r.ok) return flash(d.error || 'Erreur', 'err');
+            flash('Compte modifié ✓', 'ok');
+            loadAccounts();
+          });
         })
       );
       tb.querySelectorAll('[data-resetpw]').forEach((b) =>
@@ -604,6 +767,7 @@
   $('loginBtn').addEventListener('click', login);
   $('user').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('pw').focus(); });
   $('pw').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
+  $('logoutBtn2').addEventListener('click', () => $('logoutBtn').click());
   $('logoutBtn').addEventListener('click', async () => {
     await fetch('/api/admin/logout', { method: 'POST' });
     showLogin();
@@ -788,7 +952,7 @@
               <td>${t.seq}</td>
               <td>${tableCell}</td>
               <td>${here
-                ? '<span class="badge on">Présent·e</span>'
+                ? '<span class="badge on">Présent·e</span>' + (t.checked_in_by ? '<div class="hint" style="margin:4px 0 0">par ' + esc(t.checked_in_by) + ' à ' + new Date(t.checked_in_at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + '</div>' : '')
                 : '<span class="badge off">Attendu·e</span>'}</td>
               <td style="white-space:nowrap">
                 <a class="small ghost mini" href="/api/ticket/${esc(t.token)}/pdf" target="_blank">PDF</a>

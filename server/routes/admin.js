@@ -4,7 +4,9 @@ const express = require('express');
 const rateLimit = require('express-rate-limit');
 const { pool } = require('../db');
 const { generateCode, ALLOWED_MAX } = require('../util');
-const { issueSession, clearSession, requireAdmin, requireSuper } = require('../auth');
+const { issueSession, clearSession, requireAuth, requireAdmin, requireSuper } = require('../auth');
+
+const ROLES = ['organizer', 'protocol'];
 const { hashPassword, verifyPassword } = require('../password');
 const settings = require('../settings');
 const APP_VERSION = require('../../package.json').version;
@@ -95,7 +97,7 @@ router.post('/logout', (req, res) => {
   return res.json({ ok: true });
 });
 
-router.get('/me', requireAdmin, (req, res) =>
+router.get('/me', requireAuth, (req, res) =>
   res.json({
     username: req.user.username,
     role: req.user.role,
@@ -104,7 +106,7 @@ router.get('/me', requireAdmin, (req, res) =>
 );
 
 // --- Changer son propre mot de passe ---
-router.post('/account/password', requireAdmin, async (req, res) => {
+router.post('/account/password', requireAuth, async (req, res) => {
   const current = String(req.body.currentPassword || '');
   const next = String(req.body.newPassword || '');
   if (next.length < 6) {
@@ -145,6 +147,7 @@ router.get('/accounts', requireSuper, async (req, res) => {
 router.post('/accounts', requireSuper, async (req, res) => {
   const username = String(req.body.username || '').trim().toLowerCase();
   const password = String(req.body.password || '');
+  const role = ROLES.includes(req.body.role) ? req.body.role : 'organizer';
   if (!/^[a-z0-9_.-]{3,32}$/.test(username)) {
     return res.status(400).json({
       error: "Identifiant : 3 à 32 caractères (lettres, chiffres, . _ -).",
@@ -155,9 +158,9 @@ router.post('/accounts', requireSuper, async (req, res) => {
   }
   try {
     const { rows } = await pool.query(
-      `INSERT INTO users (username, password_hash, role) VALUES ($1, $2, 'organizer')
+      `INSERT INTO users (username, password_hash, role) VALUES ($1, $2, $3)
        RETURNING id, username, role, created_at`,
-      [username, hashPassword(password)]
+      [username, hashPassword(password), role]
     );
     return res.json({ account: rows[0] });
   } catch (err) {
@@ -183,6 +186,32 @@ router.post('/accounts/:id/password', requireSuper, async (req, res) => {
     return res.json({ ok: true });
   } catch (err) {
     console.error('accounts reset:', err.message);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
+// --- Modifier un compte (identifiant et/ou rôle) — pas le super-admin ---
+router.post('/accounts/:id', requireSuper, async (req, res) => {
+  const id = Number(req.params.id);
+  const username = String(req.body.username || '').trim().toLowerCase();
+  const role = req.body.role;
+  if (!/^[a-z0-9_.-]{3,32}$/.test(username)) {
+    return res.status(400).json({
+      error: "Identifiant : 3 à 32 caractères (lettres, chiffres, . _ -).",
+    });
+  }
+  if (!ROLES.includes(role)) return res.status(400).json({ error: 'Rôle invalide.' });
+  try {
+    const { rows } = await pool.query(
+      `UPDATE users SET username = $2, role = $3 WHERE id = $1 AND role <> 'super'
+       RETURNING id, username, role`,
+      [id, username, role]
+    );
+    if (rows.length === 0) return res.status(404).json({ error: 'Compte introuvable ou protégé' });
+    return res.json({ account: rows[0] });
+  } catch (err) {
+    if (err.code === '23505') return res.status(409).json({ error: 'Cet identifiant existe déjà.' });
+    console.error('accounts update:', err.message);
     return res.status(500).json({ error: 'Erreur serveur' });
   }
 });
@@ -365,6 +394,36 @@ router.post('/tables', requireAdmin, async (req, res) => {
   }
 });
 
+// --- Appliquer un même nombre de places à toutes les tables ---
+router.post('/tables-seats', requireAdmin, async (req, res) => {
+  const seats = Number(req.body.seats);
+  if (!Number.isInteger(seats) || seats < 1 || seats > 100) {
+    return res.status(400).json({ error: 'Nombre de places invalide (1 à 100).' });
+  }
+  try {
+    const { rows } = await pool.query(`
+      SELECT tb.id, tb.name,
+             (
+               COALESCE((SELECT SUM(max_tickets) FROM codes WHERE table_id = tb.id), 0)
+               + COALESCE((SELECT SUM(CASE WHEN t.is_couple THEN 2 ELSE 1 END) FROM tickets t JOIN codes c2 ON c2.id = t.code_id
+                            WHERE t.table_id = tb.id AND c2.table_id IS NULL), 0)
+             )::int AS reserved
+        FROM tables tb ORDER BY tb.name`);
+    const skipped = rows.filter((r) => r.reserved > seats);
+    const okIds = rows.filter((r) => r.reserved <= seats).map((r) => Number(r.id));
+    if (okIds.length) {
+      await pool.query(`UPDATE tables SET seats = $1 WHERE id = ANY($2::bigint[])`, [seats, okIds]);
+    }
+    return res.json({
+      updated: okIds.length,
+      skipped: skipped.map((r) => ({ name: r.name, reserved: r.reserved })),
+    });
+  } catch (err) {
+    console.error('tables seats all:', err.message);
+    return res.status(500).json({ error: 'Erreur serveur' });
+  }
+});
+
 router.post('/tables/:id', requireAdmin, async (req, res) => {
   const id = Number(req.params.id);
   const name = String(req.body.name || '').trim().slice(0, 80);
@@ -543,7 +602,7 @@ router.get('/codes/:id/tickets', requireAdmin, async (req, res) => {
       [codeId]
     );
     const { rows } = await pool.query(
-      `SELECT t.token, t.guest_name, t.seq, t.checked_in_at, t.created_at,
+      `SELECT t.token, t.guest_name, t.seq, t.checked_in_at, t.checked_in_by, t.created_at,
               t.table_id, t.is_couple, t.pen_name, tt.name AS ticket_table_name
          FROM tickets t
          LEFT JOIN tables tt ON tt.id = t.table_id
@@ -562,10 +621,10 @@ router.get('/codes/:id/tickets', requireAdmin, async (req, res) => {
 });
 
 // --- Vérifier un billet (page de scan) ---
-router.get('/verify/:token', requireAdmin, async (req, res) => {
+router.get('/verify/:token', requireAuth, async (req, res) => {
   try {
     const { rows } = await pool.query(
-      `SELECT t.token, t.guest_name, t.seq, t.checked_in_at, t.is_couple, c.label,
+      `SELECT t.token, t.guest_name, t.seq, t.checked_in_at, t.checked_in_by, t.is_couple, c.label,
               COALESCE(tt.name, ct.name) AS table_name
          FROM tickets t
          JOIN codes c ON c.id = t.code_id
@@ -584,18 +643,18 @@ router.get('/verify/:token', requireAdmin, async (req, res) => {
 });
 
 // --- Valider l'entrée (check-in) ---
-router.post('/verify/:token/checkin', requireAdmin, async (req, res) => {
+router.post('/verify/:token/checkin', requireAuth, async (req, res) => {
   try {
     const { rows } = await pool.query(
-      `UPDATE tickets SET checked_in_at = NOW()
+      `UPDATE tickets SET checked_in_at = NOW(), checked_in_by = $2
         WHERE token = $1 AND checked_in_at IS NULL
-        RETURNING token, guest_name, checked_in_at`,
-      [req.params.token]
+        RETURNING token, guest_name, checked_in_at, checked_in_by`,
+      [req.params.token, req.user.username]
     );
     if (rows.length === 0) {
       // Soit déjà validé, soit inexistant.
       const { rows: existing } = await pool.query(
-        `SELECT guest_name, checked_in_at FROM tickets WHERE token = $1`,
+        `SELECT guest_name, checked_in_at, checked_in_by FROM tickets WHERE token = $1`,
         [req.params.token]
       );
       if (existing.length === 0)
@@ -604,6 +663,7 @@ router.post('/verify/:token/checkin', requireAdmin, async (req, res) => {
         error: 'Billet déjà validé',
         alreadyCheckedIn: true,
         checkedInAt: existing[0].checked_in_at,
+        checkedInBy: existing[0].checked_in_by,
         guestName: existing[0].guest_name,
       });
     }
@@ -615,15 +675,16 @@ router.post('/verify/:token/checkin', requireAdmin, async (req, res) => {
 });
 
 // --- Marquer / annuler une présence (check-in manuel par nom) ---
-router.post('/tickets/:token/presence', requireAdmin, async (req, res) => {
+router.post('/tickets/:token/presence', requireAuth, async (req, res) => {
   const present = !!req.body.present;
   try {
     const { rows } = await pool.query(
       `UPDATE tickets
-          SET checked_in_at = CASE WHEN $2 THEN COALESCE(checked_in_at, NOW()) ELSE NULL END
+          SET checked_in_by = CASE WHEN $2 THEN COALESCE(checked_in_by, CASE WHEN checked_in_at IS NULL THEN $3 END) ELSE NULL END,
+              checked_in_at = CASE WHEN $2 THEN COALESCE(checked_in_at, NOW()) ELSE NULL END
         WHERE token = $1
-        RETURNING token, guest_name, checked_in_at`,
-      [req.params.token, present]
+        RETURNING token, guest_name, checked_in_at, checked_in_by`,
+      [req.params.token, present, req.user.username]
     );
     if (rows.length === 0)
       return res.status(404).json({ error: 'Billet introuvable' });
@@ -815,13 +876,13 @@ router.post('/codes/:id/label', requireAdmin, async (req, res) => {
 });
 
 // --- Présence : billets regroupés par table (pour le protocole) ---
-router.get('/presence', requireAdmin, async (req, res) => {
+router.get('/presence', requireAuth, async (req, res) => {
   try {
     const { rows: tables } = await pool.query(
       `SELECT id, name, seats FROM tables ORDER BY name`
     );
     const { rows: tickets } = await pool.query(
-      `SELECT t.token, t.guest_name, t.seq, t.is_couple, t.checked_in_at,
+      `SELECT t.token, t.guest_name, t.seq, t.is_couple, t.checked_in_at, t.checked_in_by,
               c.label, COALESCE(t.table_id, c.table_id) AS table_id
          FROM tickets t
          JOIN codes c ON c.id = t.code_id
@@ -838,6 +899,8 @@ router.get('/presence', requireAdmin, async (req, res) => {
         isCouple: !!t.is_couple,
         label: t.label || '',
         present: !!t.checked_in_at,
+        checkedInAt: t.checked_in_at,
+        checkedInBy: t.checked_in_by || '',
       });
     }
     const out = Array.from(byTable.values());

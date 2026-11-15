@@ -124,7 +124,7 @@ label {
 }
 .hint { color: var(--muted); font-size: 13.5px; margin-top: 8px; letter-spacing: .01em; }
 
-input[type="text"], input[type="password"], input[type="number"],
+input[type="text"], input[type="password"], input[type="number"], input[type="search"],
 input[type="datetime-local"], select, textarea {
   width: 100%;
   padding: 14px 16px;
@@ -474,3 +474,104 @@ footer.foot a:hover { color: var(--orange); border-color: var(--orange); }
 .scan-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
 .scan-actions button { width: 100%; padding: 16px; font-size: 14px; }
 #scanCheckin { background: var(--ok); border-color: var(--ok); color: #fff; }
+
+/* ---------- Rôle protocole : seulement Présence, Scanner, Mon compte ---------- */
+.role-protocol .admin-only,
+.role-protocol .settings-nav [data-adm] { display: none !important; }
+.pres-item .by { font-size: 11.5px; color: var(--ok); margin-top: 2px; }
+
+/* ---------- Liste imprimable par table ---------- */
+#printArea { display: none; }
+@media print {
+  body.printing-list > *:not(.wrap) { display: none !important; }
+  body.printing-list .wrap > *:not(#dash),
+  body.printing-list #dash > *:not(#printArea) { display: none !important; }
+  body.printing-list #printArea { display: block !important; font-family: var(--sans, sans-serif); color: #000; }
+  body.printing-list { background: #fff !important; padding: 0 !important; }
+  body.printing-list .wrap { max-width: none; padding: 0; }
+  #printArea .print-head h1 { font-size: 20px; margin: 0 0 4px; }
+  #printArea .print-head p { font-size: 11px; margin: 0 0 14px; }
+  #printArea .pt { break-inside: avoid; margin: 0 0 16px; }
+  #printArea h2 { font-size: 16px; margin: 0 0 6px; border-bottom: 1.5px solid #000; padding-bottom: 3px; }
+  #printArea h2 small { font-size: 11px; font-weight: normal; }
+  #printArea table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  #printArea th, #printArea td { border-bottom: 1px solid #bbb; padding: 4px 6px; text-align: left; }
+  #printArea td.box { width: 22px; font-size: 16px; }
+}
+
+/* ---------- Téléphone : barre d'onglets, en-tête compact ---------- */
+.tabbar { display: none; }
+input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; }
+.role-protocol .settings-nav { display: none; }
+
+@media (max-width: 640px) {
+  .admin-wrap { padding: 14px 14px calc(96px + env(safe-area-inset-bottom)); }
+  .admin-wrap header.hero { padding: 0; margin: 0 0 6px; }
+  .admin-wrap header.hero .kicker { font-size: 10px; letter-spacing: .3em; margin-bottom: 6px; }
+  .admin-wrap header.hero h1 { font-size: 26px; }
+  .admin-wrap header.hero .ornament { display: none; }
+  .admin-wrap .foot { display: none; }
+  #dash .topbar, #dash .back-row { display: none !important; }
+  .admin-wrap .card { padding: 18px 16px; margin: 12px 0; border-radius: 18px; }
+  .admin-wrap .card h3 { font-size: 22px; }
+  .stats { gap: 10px; }
+
+  .tabbar {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
+    background: rgba(255, 253, 248, .97); backdrop-filter: blur(8px);
+    border-top: 1px solid var(--line);
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    box-shadow: 0 -6px 20px rgba(60, 40, 10, .06);
+  }
+  .tabbar button {
+    flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px;
+    background: transparent; border: 0; box-shadow: none; color: var(--muted);
+    padding: 6px 2px; border-radius: 12px; font-size: 11px; letter-spacing: .04em; text-transform: none;
+    min-height: 54px;
+  }
+  .tabbar button .ic { font-size: 20px; line-height: 1; }
+  .tabbar button.active { color: var(--orange-deep); background: var(--orange-soft); }
+  .tabbar button:hover { box-shadow: none; }
+
+  /* Présence : titre masqué, outils collés en haut pendant le défilement */
+  .pres-card .card-head { display: none; }
+  .pres-card { padding-top: 6px; }
+  .pres-tools {
+    position: sticky; top: 0; z-index: 5; background: var(--surface);
+    margin: 0 -16px; padding: 4px 16px 10px; border-bottom: 1px solid var(--line-soft, var(--line));
+  }
+  .pres-tools #presSummary { margin-top: 6px !important; font-size: 14px; }
+  .pres-btns button { flex: 1; padding: 10px 8px; }
+  #presPrint { flex: 0 0 auto; }
+  #presList { margin-top: 12px !important; }
+  .pres-head { padding: 14px; }
+  .pres-head .nm { font-size: 18px; }
+  .pres-body { padding: 2px 10px 6px; }
+  .pres-item { padding: 12px 2px; }
+  .pres-item .pres-btn { min-height: 44px; }
+
+  /* Scanner : la caméra prend la place */
+  .scan-card .card-head { display: none; }
+  .scan-card { padding: 12px; }
+  .scan-cam { margin-top: 0; border-radius: 14px; }
+  .scan-res .nm { font-size: 24px; }
+  .scan-actions button { min-height: 52px; }
+
+  /* Réglages : la navigation devient une barre défilante */
+  .settings-nav { flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding: 6px; }
+  .settings-nav button { flex: 0 0 auto; white-space: nowrap; }
+  .settings-nav .settings-version { display: none; }
+}
+@media (max-width: 640px) {
+  .pres-btns { flex-wrap: nowrap; }
+  .pres-btns button { white-space: nowrap; letter-spacing: .06em; padding: 9px 10px; }
+  #presPrint { width: 46px; padding: 9px 0; }
+  #presPrint .lbl { display: none; }
+  .pres-tools input { padding: 11px 14px; }
+}
+@media (max-width: 640px) {
+  .stats { display: grid !important; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 4px; }
+  .stats .stat { padding: 12px 6px; border-radius: 14px; min-width: 0; }
+  .stats .stat .num { font-size: 26px; }
+  .stats .stat .lbl { font-size: 9px; letter-spacing: .08em; margin-top: 4px; }
+}

@@ -2,7 +2,11 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#e07a2d" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Billets" />
   <title>Espace organisateur — Billets</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
@@ -10,7 +14,7 @@
   <div class="wrap admin-wrap">
     <header class="hero">
       <div class="kicker">Espace organisateur</div>
-      <h1 class="serif">Tableau de bord</h1>
+      <h1 class="serif" id="dashTitle">Tableau de bord</h1>
       <div class="ornament"><span>✦</span></div>
     </header>
 
@@ -29,7 +33,7 @@
 
     <!-- Espace connecté -->
     <div id="dash" class="hidden">
-      <div class="row between no-print" style="margin-bottom:10px">
+      <div class="row between no-print topbar" style="margin-bottom:10px">
         <div class="row" style="gap:10px">
           <button id="btnSettings" class="ghost small">⚙ Paramètres</button>
           <button id="btnPresence" class="ghost small">✓ Présence</button>
@@ -39,7 +43,7 @@
       </div>
 
       <!-- ===== Vue Tableau de bord ===== -->
-      <div id="viewDash">
+      <div id="viewDash" class="admin-only">
       <div class="stats" id="stats"></div>
 
       <section class="card">
@@ -109,18 +113,18 @@
 
       <!-- ===== Vue Paramètres (nav à gauche, contenu à droite) ===== -->
       <div id="viewSettings" class="hidden">
-        <div class="row no-print" style="margin-bottom:14px">
+        <div class="row no-print back-row" style="margin-bottom:14px">
           <button id="btnBackDash" class="ghost small">← Tableau de bord</button>
         </div>
 
         <div class="settings-layout">
           <nav class="settings-nav">
-            <button class="active" data-sec="event">L'événement</button>
-            <button data-sec="appearance">Apparence</button>
-            <button data-sec="wishlists">Cadeaux souhaités</button>
-            <button data-sec="tables">Plan de table</button>
+            <button class="active" data-adm="1" data-sec="event">L'événement</button>
+            <button data-adm="1" data-sec="appearance">Apparence</button>
+            <button data-adm="1" data-sec="wishlists">Cadeaux souhaités</button>
+            <button data-adm="1" data-sec="tables">Plan de table</button>
             <button data-sec="account">Mon compte</button>
-            <button class="super-only" data-sec="accounts" style="display:none">Comptes organisateurs</button>
+            <button class="super-only" data-sec="accounts" style="display:none">Comptes &amp; protocole</button>
             <div class="settings-version" id="settingsVersion"></div>
           </nav>
 
@@ -213,11 +217,19 @@
                 </div>
                 <div class="field">
                   <label for="tableSeats">Places</label>
-                  <input id="tableSeats" type="number" min="1" max="100" value="10" style="width:110px" />
+                  <input id="tableSeats" type="number" min="1" max="100" placeholder="Ex : 11" style="width:110px" />
                 </div>
                 <button id="createTable" class="gold">Ajouter</button>
               </div>
               <div id="tableMsg"></div>
+              <div class="row" style="margin-top:14px; align-items:flex-end; gap:10px">
+                <div class="field">
+                  <label for="allSeats">Places pour toutes les tables</label>
+                  <input id="allSeats" type="number" min="1" max="100" placeholder="Ex : 11" style="width:150px" />
+                </div>
+                <button id="applyAllSeats" class="ghost">Appliquer à toutes les tables</button>
+              </div>
+              <div id="allSeatsMsg"></div>
               <div class="table-scroll" style="margin-top:16px">
                 <table id="tablesTable">
                   <thead><tr><th>Table</th><th>Places</th><th>Réservées</th><th>Restantes</th><th></th></tr></thead>
@@ -243,21 +255,34 @@
               <div class="row end" style="margin-top:18px">
                 <button id="savePw" class="gold">Mettre à jour</button>
               </div>
+              <div class="row" style="margin-top:26px; border-top:1px solid var(--line); padding-top:18px">
+                <button id="logoutBtn2" class="ghost">Se déconnecter</button>
+              </div>
             </section>
 
             <!-- Comptes organisateurs (super) -->
             <section class="card settings-panel super-only" data-panel="accounts">
               <div class="eyebrow">Super-administrateur</div>
-              <h3 class="serif">Comptes organisateurs</h3>
-              <div class="hint" style="margin-top:6px">Crée des accès pour les personnes qui géreront les billets et l'entrée le jour J.</div>
-              <div class="row" style="margin-top:18px; align-items:flex-end">
-                <div class="field">
+              <h3 class="serif">Comptes organisateurs &amp; protocole</h3>
+              <div class="hint" style="margin-top:6px">
+                <b>Organisateur</b> : accès complet aux billets, codes et tables.<br/>
+                <b>Protocole</b> : uniquement Présence, Scanner et son mot de passe. Ils se connectent aussi sur <code>/admin</code>.
+              </div>
+              <div class="row" style="margin-top:18px; align-items:flex-end; flex-wrap:wrap; gap:12px">
+                <div class="field" style="flex:1 1 160px">
                   <label for="newUser">Identifiant</label>
                   <input id="newUser" type="text" autocapitalize="none" spellcheck="false" placeholder="ex : marie" />
                 </div>
-                <div class="grow field">
+                <div class="field" style="flex:1 1 160px">
                   <label for="newPass">Mot de passe</label>
                   <input id="newPass" type="text" placeholder="Au moins 6 caractères" />
+                </div>
+                <div class="field">
+                  <label for="newRole">Rôle</label>
+                  <select id="newRole" style="width:auto">
+                    <option value="protocol">Protocole</option>
+                    <option value="organizer">Organisateur</option>
+                  </select>
                 </div>
                 <button id="createAccount" class="gold">Créer le compte</button>
               </div>
@@ -275,28 +300,34 @@
 
       <!-- ===== Vue Présence (protocole) ===== -->
       <div id="viewPresence" class="hidden">
-        <div class="row between no-print" style="margin-bottom:14px">
-          <button id="btnBackDash2" class="ghost small">← Tableau de bord</button>
+        <div class="row between no-print back-row" style="margin-bottom:14px">
+          <button id="btnBackDash2" class="ghost small admin-only">← Tableau de bord</button>
           <button id="presRefresh" class="ghost small">↻ Rafraîchir</button>
         </div>
-        <section class="card">
-          <div class="eyebrow">Protocole</div>
-          <h3 class="serif" style="margin:0">Présence par table</h3>
-          <div class="hint" style="margin-top:6px">Touchez une table pour dérouler la liste, puis marquez la présence devant chaque nom.</div>
-          <div id="presSummary" class="hint" style="margin-top:10px"></div>
-          <input id="presSearch" type="text" autocomplete="off" placeholder="Rechercher un nom ou une étiquette…" style="margin-top:14px" />
+        <section class="card pres-card">
+          <div class="eyebrow card-head">Protocole</div>
+          <h3 class="serif card-head" style="margin:0">Présence par table</h3>
+          <div class="hint card-head" style="margin-top:6px">Touchez une table pour dérouler la liste, puis marquez la présence devant chaque nom.</div>
+          <div class="pres-tools">
+            <div id="presSummary" class="hint" style="margin-top:10px"></div>
+            <input id="presSearch" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Rechercher un nom ou une étiquette…" style="margin-top:10px" />
+            <div class="row pres-btns" style="margin-top:10px; gap:10px">
+              <button id="presAbsent" class="ghost small">Pas encore arrivés</button>
+              <button id="presPrint" class="ghost small" title="Imprimer la liste">🖨<span class="lbl"> Imprimer la liste</span></button>
+            </div>
+          </div>
           <div id="presList" style="margin-top:16px"></div>
         </section>
       </div><!-- /viewPresence -->
 
       <!-- ===== Vue Scanner (contrôle d'entrée) ===== -->
       <div id="viewScan" class="hidden">
-        <div class="row no-print" style="margin-bottom:14px">
-          <button id="btnBackDash3" class="ghost small">← Tableau de bord</button>
+        <div class="row no-print back-row" style="margin-bottom:14px">
+          <button id="btnBackDash3" class="ghost small admin-only">← Tableau de bord</button>
         </div>
         <section class="card scan-card">
-          <div class="eyebrow">Contrôle d'entrée</div>
-          <h3 class="serif" style="margin:0">Scanner un billet</h3>
+          <div class="eyebrow card-head">Contrôle d'entrée</div>
+          <h3 class="serif card-head" style="margin:0">Scanner un billet</h3>
           <div class="scan-cam" id="scanCam">
             <video id="scanVideo" playsinline muted></video>
             <div class="scan-frame"></div>
@@ -305,6 +336,15 @@
           <div id="scanResult"></div>
         </section>
       </div><!-- /viewScan -->
+      <div id="printArea"></div>
+
+      <!-- Barre d'onglets (téléphone) -->
+      <nav class="tabbar no-print" id="tabbar">
+        <button data-tab="dash" class="admin-only"><span class="ic">🏠</span><span>Tableau</span></button>
+        <button data-tab="presence"><span class="ic">✓</span><span>Présence</span></button>
+        <button data-tab="scan"><span class="ic">📷</span><span>Scanner</span></button>
+        <button data-tab="settings"><span class="ic">⚙</span><span class="tab-set-lbl">Réglages</span></button>
+      </nav>
     </div>
 
     <footer class="foot no-print"><a href="/">← Site des invités</a></footer>

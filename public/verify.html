@@ -63,7 +63,7 @@
               <div class="scan-table">${t.table_name ? '🍽️ Table : <b>' + esc(t.table_name) + '</b>' : '🍽️ Pas de table attribuée'}</div>
               <div style="margin-top:8px">
                 ${checked
-                  ? '<span class="badge warn">⚠️ Déjà validé</span><div class="meta">le ' + new Date(t.checked_in_at).toLocaleString('fr-FR') + '</div>'
+                  ? '<span class="badge warn">⚠️ Déjà validé</span><div class="meta">le ' + new Date(t.checked_in_at).toLocaleString('fr-FR') + (t.checked_in_by ? ' par <b>' + esc(t.checked_in_by) + '</b>' : '') + '</div>'
                   : '<span class="badge on">Valide — non utilisé</span>'}
               </div>
             </div>
